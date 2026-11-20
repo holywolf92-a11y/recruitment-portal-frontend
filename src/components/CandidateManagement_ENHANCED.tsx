@@ -456,7 +456,7 @@ export function CandidateManagement({ initialProfessionFilter = 'all', partnerId
   function openEmailModal(candidate: Candidate) {
     const subject = `CV: ${candidate.name}${candidate.position ? ` — ${candidate.position}` : ''}`;
     const body = `Dear Recruiter,\n\nPlease find attached the employer-safe CV for the following candidate:\n\nName: ${candidate.name}\nProfession: ${candidate.position || '—'}\nPhone: ${candidate.phone || '—'}\nEmail: ${candidate.email || '—'}\nNationality: ${candidate.nationality || '—'}\nExperience: ${candidate.experience_years != null ? `${candidate.experience_years} years` : '—'}\n\nPlease see the secure CV download link below (generated after you click Send).\n\nRegards,\nFalisha Jobs Team`;
-    setEmailTo('support@falishajobs.com');
+    setEmailTo('cv@falishamanpower.com');
     setEmailSubject(subject);
     setEmailBody(body);
     setEmailModal({ candidate });
@@ -2520,7 +2520,7 @@ export function CandidateManagement({ initialProfessionFilter = 'all', partnerId
                   placeholder="recruiter@example.com"
                   className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
                 />
-                <p className="text-[10px] text-gray-400 mt-1">Defaults to support@falishajobs.com — change to any recruiter/partner address</p>
+                <p className="text-[10px] text-gray-400 mt-1">Defaults to cv@falishamanpower.com — change to any recruiter/partner address</p>
               </div>
 
               {/* Subject */}
@@ -2547,7 +2547,7 @@ export function CandidateManagement({ initialProfessionFilter = 'all', partnerId
 
               <div className="flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
                 <Mail className="w-4 h-4 text-blue-600 flex-shrink-0" />
-                <p className="text-xs text-blue-700">Clicking <strong>Send Email</strong> generates an employer-safe CV link and sends the email directly from <strong>support@falishajobs.com</strong> to the recipient.</p>
+                <p className="text-xs text-blue-700">Clicking <strong>Send Email</strong> generates an employer-safe CV link and sends the email directly from <strong>cv@falishamanpower.com</strong> to the recipient.</p>
               </div>
             </div>
 

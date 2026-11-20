@@ -550,7 +550,7 @@ export function Login() {
                   <input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} className="falisha-auth-checkbox" />
                   Remember me
                 </label>
-                <button type="button" onClick={() => window.location.assign('mailto:support@falishajobs.com?subject=Forgot%20password')} className="falisha-auth-link falisha-auth-small-link">Forgot password?</button>
+                <button type="button" onClick={() => window.location.assign('mailto:cv@falishamanpower.com?subject=Forgot%20password')} className="falisha-auth-link falisha-auth-small-link">Forgot password?</button>
               </div>
 
               <button type="submit" disabled={isLoading || googleLoading} className="falisha-auth-primary">

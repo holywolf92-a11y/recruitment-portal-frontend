@@ -944,7 +944,7 @@ export function EmployerPortalDashboard({
 // ─── Contact popup ────────────────────────────────────────────────────────────
 
 const ADMIN_WHATSAPP = '+9203303333335';
-const ADMIN_EMAIL = 'support@falishajobs.com';
+const ADMIN_EMAIL = 'cv@falishamanpower.com';
 const WHATSAPP_URL = `https://wa.me/${ADMIN_WHATSAPP.replace(/[^0-9]/g, '')}?text=${encodeURIComponent('Hello, I am interested in your candidate recruitment services. I have a job requirement I would like to discuss.')}`;
 
 function ContactPopup({ onClose }: { onClose: () => void }) {

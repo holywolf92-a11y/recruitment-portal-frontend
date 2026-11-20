@@ -171,7 +171,7 @@ export function JoinLanding() {
       <footer style={{ position: 'relative', zIndex: 10, textAlign: 'center', padding: '1.25rem 1.25rem', fontSize: '0.6875rem', color: '#9ca3af', borderTop: '1px solid #f3f4f6', lineHeight: 1.8 }}>
         <p>© {new Date().getFullYear()} Falisha Enterprises · Office 10-12, Umer Farooq Plaza, Murree Road, Rawalpindi</p>
         <p style={{ marginTop: '0.2rem' }}>
-          <a href="mailto:support@falishajobs.com" style={{ color: 'inherit', textDecoration: 'none' }}>support@falishajobs.com</a>
+          <a href="mailto:cv@falishamanpower.com" style={{ color: 'inherit', textDecoration: 'none' }}>cv@falishamanpower.com</a>
           {' · '}
           <a href="tel:+923005547806" style={{ color: 'inherit', textDecoration: 'none' }}>0300-5547806</a>
         </p>

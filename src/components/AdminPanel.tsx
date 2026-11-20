@@ -625,7 +625,7 @@ export function AdminPanel() {
                 </div>
                 <div>
                   <h3 className="font-semibold text-gray-900 text-sm sm:text-base">Hostinger Mailbox Status</h3>
-                  <p className="text-xs sm:text-sm text-gray-600 mt-0.5">Direct inbox polling for candidate replies to support@falishajobs.com</p>
+                  <p className="text-xs sm:text-sm text-gray-600 mt-0.5">Old Hostinger mailbox (retired) — candidate replies now go to cv@falishamanpower.com</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
