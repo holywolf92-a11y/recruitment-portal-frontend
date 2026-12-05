@@ -9,11 +9,14 @@ const PORT = process.env.PORT || 3000;
 
 // Backend URL from environment or default
 // Prefer explicit env vars, but fall back to the known live API service.
-// NOTE: The previously used gleaming-healing URL is a Redis service and will 404 for API routes.
-const BACKEND_URL =
+// NOTE: gleaming-healing is a Redis service and recruitment-portal-backend-production-d1f7
+// no longer exists; both 404 for API routes.
+const BACKEND_URL = (
   process.env.BACKEND_URL ||
   process.env.API_BASE_URL ||
-  'https://recruitment-portal-backend-production-d1f7.up.railway.app';
+  (process.env.VITE_API_BASE_URL || '').replace(/\/api\/?$/, '') ||
+  'https://glorious-flexibility-production.up.railway.app'
+).replace(/\/+$/, '');
 
 // Serve static files from build directory
 app.use(express.static(path.join(__dirname, 'build')));

@@ -7,6 +7,9 @@ WORKDIR /app
 # Accept build-time environment variables
 ARG VITE_SUPABASE_URL
 ARG VITE_SUPABASE_ANON_KEY
+# Backend API base (e.g. https://<backend>/api). Without it, Inbox Manager and Reviews
+# fall back to /api on this server.
+ARG VITE_API_BASE_URL
 
 # Skip Puppeteer's Chromium download — not needed at build time.
 ENV PUPPETEER_SKIP_DOWNLOAD=true
