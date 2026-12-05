@@ -1,6 +1,7 @@
-export const CANONICAL_FRONTEND_URL = 'https://falishajobs.up.railway.app';
+export const CANONICAL_FRONTEND_URL = 'https://falishajobs.com';
 
 const LEGACY_FRONTEND_HOSTS = [
+  'falishajobs.up.railway.app',
   'falishamanpower.up.railway.app',
   'recruitment-portal-frontend-production.up.railway.app',
   'exquisite-surprise-production.up.railway.app',
@@ -9,7 +10,8 @@ const LEGACY_FRONTEND_HOSTS = [
 
 export function getFrontendBaseUrl(): string {
   if (typeof window !== 'undefined' && window.location?.origin) {
-    return window.location.origin.replace(/\/$/, '');
+    // Links copied while using an old Railway address still go out as falishajobs.com.
+    return normalizeFrontendUrl(window.location.origin);
   }
 
   return CANONICAL_FRONTEND_URL;

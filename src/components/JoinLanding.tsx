@@ -1,6 +1,6 @@
 import { ArrowRight, Globe, MapPin, Users } from 'lucide-react';
 
-const FRONTEND_URL = 'https://falishajobs.up.railway.app';
+const FRONTEND_URL = 'https://falishajobs.com';
 
 const options = [
   {

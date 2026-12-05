@@ -1007,7 +1007,7 @@ const EMPLOYER_STATUS_LABELS: Record<string, { label: string; color: string }> =
 
 function profileLinkForCandidate(id: string, name: string): string {
   const slug = (name || 'candidate').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
-  return `https://falishajobs.up.railway.app/profile/${id}/${slug}`;
+  return `https://falishajobs.com/profile/${id}/${slug}`;
 }
 
 function CandidatesModal({
