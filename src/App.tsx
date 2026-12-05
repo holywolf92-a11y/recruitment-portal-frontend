@@ -310,11 +310,14 @@ const AppContent = () => {
       return { tab: defaultInternalTab, profession: 'all', candidateId: null, candidateTab: 'details' as const };
     }
 
-    if (!normalizedPathname.startsWith(`${portalBasePath}/`)) {
+    // Role-neutral staff links (app shortcut, phone alerts): /staff/whatsapp = <portal>/whatsapp.
+    const staffAlias = normalizedPathname.match(/^\/staff(\/.+)$/);
+    if (!staffAlias && !normalizedPathname.startsWith(`${portalBasePath}/`)) {
       return { tab: defaultInternalTab, profession: 'all', candidateId: null, candidateTab: 'details' as const };
     }
 
-    const match = Object.entries(tabPaths).find(([, path]) => path === normalizedPathname);
+    const lookupPath = staffAlias ? `${portalBasePath}${staffAlias[1]}` : normalizedPathname;
+    const match = Object.entries(tabPaths).find(([, path]) => path === lookupPath);
     const tab = match?.[0] || defaultInternalTab;
 
     let profession: string | null = null;
@@ -450,7 +453,7 @@ const AppContent = () => {
       normalizedPathname === '/admin' ||
       normalizedPathname === '/worker' ||
       normalizedPathname === '/management' ||
-      !normalizedPathname.startsWith(`${portalBasePath}/`);
+      (!normalizedPathname.startsWith(`${portalBasePath}/`) && !normalizedPathname.startsWith('/staff/'));
 
     if (shouldRedirect) {
       const nextUrl = buildPortalUrl(defaultInternalTab);
@@ -1037,6 +1040,13 @@ const AppContent = () => {
 export default function App() {
   if (typeof window !== 'undefined') {
     const pathname = window.location.pathname;
+
+    // App shortcut "Chat on WhatsApp" (manifest shortcuts must stay on this site).
+    if (pathname === '/whatsapp') {
+      const waNumber = String(APP_CONFIG.contact.whatsapp_chat_number || '').replace(/[^0-9]/g, '');
+      window.location.replace(`https://wa.me/${waNumber}`);
+      return null;
+    }
 
     if (pathname === '/privacy') {
       return <PrivacyPolicy />;

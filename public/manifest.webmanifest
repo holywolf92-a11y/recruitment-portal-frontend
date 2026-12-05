@@ -1,0 +1,46 @@
+{
+  "id": "/",
+  "name": "Falisha Jobs",
+  "short_name": "Falisha Jobs",
+  "description": "Falisha Manpower: submit your CV, hire manpower, manage your account, and (for the Falisha team) reply to WhatsApp chats.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#002752",
+  "lang": "en-PK",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Team: WhatsApp Inbox",
+      "short_name": "WA Inbox",
+      "description": "Falisha staff: open the WhatsApp inbox and reply",
+      "url": "/staff/whatsapp",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Submit CV or Details",
+      "short_name": "Submit CV",
+      "url": "/apply/candidate?source=pwa-shortcut",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Hire Manpower",
+      "short_name": "Hire",
+      "url": "/apply/employer?source=pwa-shortcut",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Chat on WhatsApp",
+      "short_name": "WhatsApp",
+      "url": "/whatsapp",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

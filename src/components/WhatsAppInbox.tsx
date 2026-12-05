@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE_URL, apiClient, type Candidate } from '../lib/apiClient';
 import { useAuth, supabase } from '../lib/authContext';
+import { StaffAlertsButton } from './StaffAlertsButton';
 import {
   ArrowLeft, Briefcase, CalendarClock, CheckCheck, Download, ExternalLink,
   FileText, Globe, Mic, Phone, Search, Send, Smile, Paperclip, Smartphone,
@@ -708,6 +709,17 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
 
   // ── Effects ────────────────────────────────────────────────────────────────
 
+  // Opened from a phone alert (/staff/whatsapp?c=<conversationId>): go straight to that chat.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const target = params.get('c');
+    if (!target) return;
+    setSelectedConversationId(target);
+    params.delete('c');
+    const rest = params.toString();
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+  }, []);
+
   useEffect(() => {
     loadConversations({ offset: 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -800,6 +812,8 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                 )}
               </div>
             </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <StaffAlertsButton accessToken={session?.access_token} />
             <button
               onClick={() => { setShowSearch((v) => !v); setSearchQuery(''); }}
               style={{
@@ -812,6 +826,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
             >
               <Search size={16} color="#fff" />
             </button>
+            </div>
           </div>
 
           {/* Search bar */}
