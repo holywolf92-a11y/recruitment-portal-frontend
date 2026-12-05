@@ -1001,7 +1001,7 @@ export function PartnerPortalDashboard({ accessToken, user, portalProfile, loadi
                     value={profileForm.phone}
                     onChange={(event) => setProfileForm((current) => ({ ...current, phone: event.target.value }))}
                     className="w-full rounded-xl border border-gray-300 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-100"
-                    placeholder="+92 312 5569101"
+                    placeholder="+92 300 1234567"
                   />
                 </div>
               </div>
