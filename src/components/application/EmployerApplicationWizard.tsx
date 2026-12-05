@@ -22,6 +22,7 @@ import {
   APPLICATION_PHONE_CODE_OPTIONS,
 } from '@/constants/applicationOptions';
 import { apiClient } from '@/lib/apiClient';
+import { buildApplicationPhone, phonePlaceholder, validateApplicationPhone } from '@/lib/applicationPhone';
 import { CallSupport } from './CallSupport';
 import type { PublicEmployerPortalResponse } from '@/lib/apiClient';
 import type { ApplicationStep } from '@/types/application';
@@ -128,8 +129,9 @@ export default function EmployerApplicationWizard() {
       if (!form.email.trim()) nextErrors.email = 'Email is required.';
       else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) nextErrors.email = 'Please enter a valid email address.';
 
-      if (!form.phoneNumber.trim()) nextErrors.phoneNumber = 'Phone / WhatsApp number is required.';
-      else if (form.phoneNumber.replace(/\D/g, '').length < 9) nextErrors.phoneNumber = 'Please enter a valid phone number.';
+      const phoneCountry = APPLICATION_PHONE_CODE_OPTIONS.find((o) => o.code === form.phoneCountryCode)?.label.replace(/\s*\(.*\)$/, '');
+      const phoneError = validateApplicationPhone(form.phoneCountryCode, form.phoneNumber, phoneCountry);
+      if (phoneError) nextErrors.phoneNumber = phoneError;
     }
 
     if (step === 4) {
@@ -169,7 +171,7 @@ export default function EmployerApplicationWizard() {
         companyName: form.companyName.trim(),
         contactName: form.contactName.trim(),
         email: form.email.trim(),
-        phone: `${form.phoneCountryCode} ${form.phoneNumber}`.trim(),
+        phone: buildApplicationPhone(form.phoneCountryCode, form.phoneNumber),
         country: form.country.trim(),
         city: form.city.trim(),
         professions: form.professions.trim(),
@@ -262,7 +264,7 @@ export default function EmployerApplicationWizard() {
                   <select className="application-select" value={form.phoneCountryCode} onChange={(e) => updateField('phoneCountryCode', e.target.value)}>
                     {APPLICATION_PHONE_CODE_OPTIONS.map((option) => <option key={`${option.code}-${option.label}`} value={option.code}>{option.label}</option>)}
                   </select>
-                  <input className="application-input" value={form.phoneNumber} onChange={(e) => updateField('phoneNumber', e.target.value)} placeholder="300 1234567" inputMode="tel" />
+                  <input className="application-input" value={form.phoneNumber} onChange={(e) => updateField('phoneNumber', e.target.value)} placeholder={phonePlaceholder(form.phoneCountryCode)} inputMode="tel" />
                 </div>
               </Field>
               <InfoText>WhatsApp is preferred for urgent hiring updates and credential delivery.</InfoText>
@@ -320,7 +322,7 @@ export default function EmployerApplicationWizard() {
                 <ReviewRow label="Company" value={form.companyName} onEdit={() => setCurrentStep(2)} />
                 <ReviewRow label="Contact" value={form.contactName} onEdit={() => setCurrentStep(2)} />
                 <ReviewRow label="Email" value={form.email} onEdit={() => setCurrentStep(3)} />
-                <ReviewRow label="Phone" value={`${form.phoneCountryCode} ${form.phoneNumber}`} onEdit={() => setCurrentStep(3)} />
+                <ReviewRow label="Phone" value={buildApplicationPhone(form.phoneCountryCode, form.phoneNumber)} onEdit={() => setCurrentStep(3)} />
                 <ReviewRow label="Country" value={form.country} onEdit={() => setCurrentStep(4)} />
                 <ReviewRow label="City" value={form.city} onEdit={() => setCurrentStep(4)} />
                 <ReviewRow label="Professions" value={form.professions} onEdit={() => setCurrentStep(5)} />

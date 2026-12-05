@@ -23,6 +23,7 @@ import {
   APPLICATION_PHONE_CODE_OPTIONS,
 } from '@/constants/applicationOptions';
 import { apiClient } from '@/lib/apiClient';
+import { buildApplicationPhone, phonePlaceholder, validateApplicationPhone } from '@/lib/applicationPhone';
 import { CallSupport } from './CallSupport';
 import type { PublicCandidatePortalResponse } from '@/lib/apiClient';
 import type { ApplicationFormData, ApplicationStep, ExperienceLevel } from '@/types/application';
@@ -171,11 +172,9 @@ export default function ApplicationWizard() {
         }
       }
 
-      if (!form.phoneNumber.trim()) {
-        nextErrors.phoneNumber = 'Phone / WhatsApp number is required.';
-      } else if (form.phoneNumber.replace(/\D/g, '').length < 9) {
-        nextErrors.phoneNumber = 'Please enter a valid phone number.';
-      }
+      const phoneCountry = APPLICATION_PHONE_CODE_OPTIONS.find((o) => o.code === form.phoneCountryCode)?.label.replace(/\s*\(.*\)$/, '');
+      const phoneError = validateApplicationPhone(form.phoneCountryCode, form.phoneNumber, phoneCountry);
+      if (phoneError) nextErrors.phoneNumber = phoneError;
     }
 
     if (step === 4) {
@@ -253,7 +252,7 @@ export default function ApplicationWizard() {
       const payload = new FormData();
       payload.append('fullName', form.fullName.trim());
       payload.append('email', form.email.trim());
-      payload.append('phone', `${form.phoneCountryCode} ${form.phoneNumber}`.trim());
+      payload.append('phone', buildApplicationPhone(form.phoneCountryCode, form.phoneNumber));
       payload.append('nationality', form.nationality.trim());
       payload.append('countryOfInterest', form.countryOfInterest.trim());
       payload.append('position', form.preferredRole.trim());
@@ -410,7 +409,7 @@ export default function ApplicationWizard() {
                       className="application-input"
                       value={form.phoneNumber}
                       onChange={(event) => updateField('phoneNumber', event.target.value)}
-                      placeholder="300 1234567"
+                      placeholder={phonePlaceholder(form.phoneCountryCode)}
                       inputMode="tel"
                     />
                   </div>
@@ -596,7 +595,7 @@ export default function ApplicationWizard() {
               <div className="application-review">
                 <ReviewRow label="Full name" value={form.fullName} onEdit={() => setCurrentStep(2)} />
                 <ReviewRow label="Email" value={form.email} onEdit={() => setCurrentStep(3)} />
-                <ReviewRow label="Phone / WhatsApp" value={`${form.phoneCountryCode} ${form.phoneNumber}`} onEdit={() => setCurrentStep(3)} />
+                <ReviewRow label="Phone / WhatsApp" value={buildApplicationPhone(form.phoneCountryCode, form.phoneNumber)} onEdit={() => setCurrentStep(3)} />
                 <ReviewRow label="Nationality" value={form.nationality} onEdit={() => setCurrentStep(4)} />
                 <ReviewRow label="Country of interest" value={form.countryOfInterest} onEdit={() => setCurrentStep(4)} />
                 <ReviewRow label="Preferred role" value={form.preferredRole} onEdit={() => setCurrentStep(5)} />
