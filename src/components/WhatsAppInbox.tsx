@@ -4,7 +4,7 @@ import { useAuth, supabase } from '../lib/authContext';
 import { StaffAlertsButton } from './StaffAlertsButton';
 import {
   AlertCircle, ArrowLeft, Briefcase, CalendarClock, Check, CheckCheck, ChevronUp, Clock, Download,
-  ExternalLink, FileText, Globe, Phone, Search, Send, User, X,
+  ExternalLink, FileText, Globe, Phone, Search, Send, Star, User, X,
 } from 'lucide-react';
 import {
   cleanBody, cleanPreview, conversationTitle, dayLabel, formatPhone, hasContactName,
@@ -174,7 +174,28 @@ type Conversation = {
   taken_over_by: string | null;
   taken_over_at: string | null;
   taken_over_by_name?: string | null;
+  /** Starred by the signed-in staff member. */
+  is_favorite?: boolean;
 };
+
+type ChatFilter = 'all' | 'unread' | 'favorites' | 'mine';
+const CHAT_FILTERS: Array<{ key: ChatFilter; label: string }> = [
+  { key: 'all', label: 'All' },
+  { key: 'unread', label: 'Unread' },
+  { key: 'favorites', label: 'Favorites' },
+  { key: 'mine', label: 'Mine' },
+];
+const FILTER_STORAGE_KEY = 'waInboxFilter';
+type FilterCounts = { unread: number; favorites: number; mine: number; favoritesAvailable: boolean };
+
+function savedFilter(): ChatFilter {
+  try {
+    const v = window.localStorage.getItem(FILTER_STORAGE_KEY);
+    return v === 'unread' || v === 'favorites' || v === 'mine' ? v : 'all';
+  } catch {
+    return 'all';
+  }
+}
 
 type BotButton = { id?: string; title?: string };
 
@@ -620,7 +641,10 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   // ── State ─────────────────────────────────────────────────────────────────
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [totalConversations, setTotalConversations] = useState(0);
-  const [waitingTotal, setWaitingTotal] = useState<number | null>(null);
+  const [filter, setFilter] = useState<ChatFilter>(savedFilter);
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
+  const [filterCounts, setFilterCounts] = useState<FilterCounts | null>(null);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasOlder, setHasOlder] = useState(false);
@@ -664,6 +688,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   const serverOffsetRef = useRef(0);
   const refreshTimersRef = useRef<Record<string, number>>({});
   const waitingTimerRef = useRef<number | null>(null);
+  const listRequestRef = useRef(0);
   const fetchingConversationRef = useRef<string | null>(null);
 
   const coarsePointer = useMemo(
@@ -710,7 +735,8 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
 
   // The list holds only the chats loaded so far; the server count covers every chat.
   const loadedUnreadChats = useMemo(() => conversations.filter((c) => c.unread_count > 0).length, [conversations]);
-  const unreadChats = waitingTotal ?? loadedUnreadChats;
+  const unreadChats = filterCounts?.unread ?? loadedUnreadChats;
+  const favoritesAvailable = filterCounts?.favoritesAvailable !== false;
 
   const isSearching = searchQuery.trim().length >= 2;
   const visibleConversations = isSearching ? (searchResults ?? []) : conversations;
@@ -762,21 +788,26 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     if (!authHeaderRef.current) return;
     const append = opts?.append ?? false;
     const offset = append ? serverOffsetRef.current : 0;
+    const activeFilter = filterRef.current;
+    const seq = ++listRequestRef.current;
     if (append) setLoadingMore(true);
     else setLoadingConversations(true);
     setLoadError(null);
     try {
-      const data = await api(`/conversations?limit=50&offset=${offset}`);
+      const data = await api(`/conversations?limit=50&offset=${offset}&filter=${activeFilter}`);
+      if (seq !== listRequestRef.current) return; // the filter changed while this was loading
       const list = (data?.conversations ?? []) as Conversation[];
       serverOffsetRef.current = offset + list.length;
       setTotalConversations((data?.total ?? 0) as number);
       setConversations((prev) => (append ? appendConversations(prev, list) : list));
-      if (!append) refreshWaitingCount(0);
+      if (!append) refreshCounts(0);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : String(err));
+      if (seq === listRequestRef.current) setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
-      if (append) setLoadingMore(false);
-      else setLoadingConversations(false);
+      if (seq === listRequestRef.current) {
+        if (append) setLoadingMore(false);
+        else setLoadingConversations(false);
+      }
     }
   }
 
@@ -868,16 +899,54 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     setSearchResults((prev) => (prev ? prev.map((c) => (c.id === id ? { ...c, ...patch } : c)) : prev));
   }
 
-  /** Re-count chats waiting for a reply across all chats (debounced; events come in bursts). */
-  function refreshWaitingCount(delayMs = 800) {
+  /** Re-count the filter chips across all chats (debounced; events come in bursts). */
+  function refreshCounts(delayMs = 800) {
     if (waitingTimerRef.current) window.clearTimeout(waitingTimerRef.current);
     waitingTimerRef.current = window.setTimeout(async () => {
       waitingTimerRef.current = null;
       try {
-        const data = await api('/waiting-count');
-        if (typeof data?.count === 'number') setWaitingTotal(data.count);
+        const data = await api('/filter-counts');
+        if (typeof data?.unread === 'number') {
+          setFilterCounts({
+            unread: data.unread,
+            favorites: Number(data.favorites) || 0,
+            mine: Number(data.mine) || 0,
+            favoritesAvailable: data.favoritesAvailable !== false,
+          });
+        }
       } catch { /* keep showing the loaded-list count */ }
     }, delayMs);
+  }
+
+  /** Whether a chat belongs in the list for the chosen filter (for chats that arrive live). */
+  function matchesFilter(conv: Conversation): boolean {
+    switch (filterRef.current) {
+      case 'unread': return conv.unread_count > 0;
+      case 'favorites': return Boolean(conv.is_favorite);
+      case 'mine': return Boolean(myUserId) && conv.taken_over_by === myUserId;
+      default: return true;
+    }
+  }
+
+  function chooseFilter(next: ChatFilter) {
+    if (next === filterRef.current) return;
+    try { window.localStorage.setItem(FILTER_STORAGE_KEY, next); } catch { /* private mode */ }
+    serverOffsetRef.current = 0;
+    setConversations([]);
+    setTotalConversations(0);
+    setFilter(next);
+  }
+
+  async function toggleFavorite(conversationId: string, favorite: boolean) {
+    patchConversation(conversationId, { is_favorite: favorite });
+    setFilterCounts((prev) => (prev ? { ...prev, favorites: Math.max(0, prev.favorites + (favorite ? 1 : -1)) } : prev));
+    try {
+      await api(`/conversations/${conversationId}/favorite`, { method: favorite ? 'POST' : 'DELETE' });
+    } catch (err) {
+      patchConversation(conversationId, { is_favorite: !favorite });
+      setLoadError(`Couldn't update favorites: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    refreshCounts();
   }
 
   async function markRead(conversationId: string) {
@@ -885,7 +954,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     try {
       await api(`/conversations/${conversationId}/mark-read`, { method: 'POST' });
     } catch { /* fail-open */ }
-    refreshWaitingCount();
+    refreshCounts();
   }
 
   /** Re-fetch one chat (after a new message or change) instead of reloading the whole list. */
@@ -896,13 +965,16 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
       delete timers[conversationId];
       try {
         const conv = (await api(`/conversations/${conversationId}`)) as Conversation;
-        setConversations((prev) => upsertConversation(prev, conv));
+        // Only add a chat to a filtered list if it belongs there (e.g. new unread on "Unread").
+        setConversations((prev) => (
+          prev.some((c) => c.id === conv.id) || matchesFilter(conv) ? upsertConversation(prev, conv) : prev
+        ));
         setSearchResults((prev) => (prev ? prev.map((c) => (c.id === conv.id ? conv : c)) : prev));
         // Staff are looking at this chat right now: new messages are read as they arrive.
         if (conv.id === selectedIdRef.current && conv.unread_count > 0 && document.visibilityState === 'visible') {
           markRead(conv.id);
         } else {
-          refreshWaitingCount();
+          refreshCounts();
         }
       } catch { /* the next event or refresh will catch up */ }
     }, 400);
@@ -1145,7 +1217,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
 
   useEffect(() => {
     latest.current.loadConversations();
-  }, [authHeader]);
+  }, [authHeader, filter]);
 
   useEffect(() => {
     if (selectedConversationId) {
@@ -1334,6 +1406,44 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                 </button>
               )}
             </div>
+            {!isSearching && (
+              <div
+                role="tablist"
+                aria-label="Show chats"
+                className="wa-filter-chips"
+                style={{ display: 'flex', gap: 6, marginTop: 8, overflowX: 'auto', scrollbarWidth: 'none' }}
+              >
+                {CHAT_FILTERS.filter((f) => f.key !== 'favorites' || favoritesAvailable).map((f) => {
+                  const active = filter === f.key;
+                  const count = f.key === 'unread' ? filterCounts?.unread
+                    : f.key === 'favorites' ? filterCounts?.favorites
+                    : f.key === 'mine' ? filterCounts?.mine
+                    : undefined;
+                  return (
+                    <button
+                      key={f.key}
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => chooseFilter(f.key)}
+                      style={{
+                        flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5,
+                        padding: '5px 12px', borderRadius: 16, cursor: 'pointer',
+                        border: 'none', fontSize: 13, fontWeight: 600, lineHeight: 1.3,
+                        background: active ? '#d9fdd3' : '#f0f2f5',
+                        color: active ? '#008069' : '#54656f',
+                      }}
+                    >
+                      {f.label}
+                      {count ? (
+                        <span style={{ fontSize: 11.5, fontWeight: 700, opacity: active ? 1 : 0.75 }}>
+                          {count > 999 ? '999+' : count}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {loadError && (
@@ -1348,7 +1458,15 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
               <div style={{ padding: 24, textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>
                 {isSearching
                   ? (searching ? 'Searching…' : 'No chats match your search.')
-                  : (loadingConversations ? 'Loading chats…' : 'No conversations yet.')}
+                  : loadingConversations
+                    ? 'Loading chats…'
+                    : filter === 'unread'
+                      ? 'No chats waiting for a reply. 🎉'
+                      : filter === 'favorites'
+                        ? 'No favorites yet. Open a chat and tap the ☆ star to keep it here.'
+                        : filter === 'mine'
+                          ? 'No chats taken over by you. Chats you take over show up here.'
+                          : 'No conversations yet.'}
               </div>
             )}
             {visibleConversations.map((c) => {
@@ -1388,6 +1506,9 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1,
                       }}>{cleanPreview(c.last_message_preview)}</span>
                       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexShrink: 0 }}>
+                        {c.is_favorite && (
+                          <Star size={13} color="#8696a0" fill="#8696a0" aria-label="Favorite" />
+                        )}
                         {unread && (
                           <span style={{
                             minWidth: 20, height: 20, borderRadius: 10,
@@ -1470,6 +1591,26 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                 }}>
                   {selectedConversation.reply_mode === 'ai' ? 'AI' : 'Human'}
                 </span>
+
+                {favoritesAvailable && (
+                  <button
+                    title={selectedConversation.is_favorite ? 'Remove from favorites' : 'Add to favorites'}
+                    aria-label={selectedConversation.is_favorite ? 'Remove from favorites' : 'Add to favorites'}
+                    aria-pressed={Boolean(selectedConversation.is_favorite)}
+                    onClick={() => toggleFavorite(selectedConversation.id, !selectedConversation.is_favorite)}
+                    style={{
+                      width: 36, height: 36, borderRadius: 10,
+                      background: 'rgba(255,255,255,0.15)', border: 'none', cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                    }}
+                  >
+                    <Star
+                      size={17}
+                      color={selectedConversation.is_favorite ? '#ffd54f' : '#fff'}
+                      fill={selectedConversation.is_favorite ? '#ffd54f' : 'none'}
+                    />
+                  </button>
+                )}
 
                 <button
                   title={selectedIsInternalId ? 'No phone number to call' : `Call ${formatPhone(selectedConversation.phone_number)}`}

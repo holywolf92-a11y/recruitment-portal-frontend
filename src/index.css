@@ -1798,3 +1798,6 @@
     padding-top: max(9px, env(safe-area-inset-top)) !important;
   }
 }
+
+/* WhatsApp inbox filter chips: swipe sideways on narrow screens without a scrollbar */
+.wa-filter-chips::-webkit-scrollbar { display: none; }
