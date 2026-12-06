@@ -4,7 +4,7 @@
  * types; the checks here only give staff an early, clear message.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Camera, FileText, Image as ImageIcon, Music, Send, Video, X } from 'lucide-react';
+import { Camera, FileText, Image as ImageIcon, LayoutTemplate, Music, Send, Video, X } from 'lucide-react';
 
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const MB = 1024 * 1024;
@@ -313,7 +313,7 @@ function GroupTab({ active, onClick, label, children }: {
 
 // ─── Attach menu ─────────────────────────────────────────────────────────────
 
-export type AttachSource = 'camera' | 'gallery' | 'document';
+export type AttachSource = 'camera' | 'gallery' | 'document' | 'template';
 
 export function AttachMenu({ onChoose, onClose }: { onChoose: (source: AttachSource) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -336,6 +336,7 @@ export function AttachMenu({ onChoose, onClose }: { onChoose: (source: AttachSou
     { source: 'document', label: 'Document', color: '#7f66ff', icon: <FileText size={22} color="#fff" /> },
     { source: 'camera', label: 'Camera', color: '#ff2e74', icon: <Camera size={22} color="#fff" /> },
     { source: 'gallery', label: 'Photos & videos', color: '#007bfc', icon: <ImageIcon size={22} color="#fff" /> },
+    { source: 'template', label: 'Template', color: '#02a698', icon: <LayoutTemplate size={22} color="#fff" /> },
   ];
   return (
     <div ref={ref} role="menu" aria-label="Attach" style={{
@@ -345,7 +346,7 @@ export function AttachMenu({ onChoose, onClose }: { onChoose: (source: AttachSou
     }}>
       {items.map((item) => (
         <button key={item.source} type="button" role="menuitem" onClick={() => onChoose(item.source)} style={{
-          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, width: 88,
+          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, width: 80,
           border: 'none', background: 'none', cursor: 'pointer', padding: '4px 2px',
         }}>
           <span style={{

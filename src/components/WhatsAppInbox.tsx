@@ -11,6 +11,9 @@ import {
   uploadWithProgress, useVoiceRecorder, voiceRecordingSupported, type AttachSource,
 } from './whatsappComposerParts';
 import {
+  TemplatePicker, WindowBanner, prettyTemplateName, type InboxTemplate, type MessagingWindow,
+} from './whatsappTemplatePicker';
+import {
   cleanBody, cleanPreview, conversationTitle, dayLabel, formatPhone, hasContactName,
   isInternalWhatsAppId, listTimeLabel, unreadBadge,
 } from '../lib/whatsappInboxFormat';
@@ -299,6 +302,18 @@ async function fetchJson(url: string, options: RequestInit) {
   return res.json();
 }
 
+/** "400: {"error":"Fill in: {{1}}"}" -> "Fill in: {{1}}". */
+function apiErrorText(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  const json = msg.replace(/^\d{3}:\s*/, '');
+  try {
+    const parsed = JSON.parse(json);
+    if (typeof parsed?.error === 'string') return parsed.error;
+    if (typeof parsed?.error?.message === 'string') return parsed.error.message;
+  } catch { /* not JSON */ }
+  return msg;
+}
+
 /** Accepts both API rows (slim columns) and realtime rows (full `raw` payload). */
 function toViewMessage(row: any): Message {
   const raw = row?.raw && typeof row.raw === 'object' ? row.raw : null;
@@ -383,7 +398,7 @@ function inboundExtra(m: Message): { text: string; href?: string } | null {
 // WhatsApp-style formatting: *bold*, _italic_, and clickable links. No lookbehind (older
 // iPhones can't parse it).
 const RICH_TEXT_RE =
-  /(https?:\/\/[^\s]+)|(^|[\s(])\*([^*\n]+)\*(?=$|[\s.,!?:;)])|(^|[\s(])_([^_\n]+)_(?=$|[\s.,!?:;)])/g;
+  /(https?:\/\/[^\s]*[^\s.,!?:;)'"])|(^|[\s(])\*([^*\n]+)\*(?=$|[\s.,!?:;)])|(^|[\s(])_([^_\n]+)_(?=$|[\s.,!?:;)])/g;
 
 function renderRichText(text: string): React.ReactNode[] {
   const out: React.ReactNode[] = [];
@@ -671,8 +686,12 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [draft, setDraft] = useState('');
-  const [templateName, setTemplateName] = useState('');
-  const [templateLanguage, setTemplateLanguage] = useState('en_US');
+  // Templates and WhatsApp's 24-hour window for the open chat
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [chatWindow, setChatWindow] = useState<MessagingWindow | null>(null);
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  const templatesRef = useRef<{ at: number; list: InboxTemplate[] } | null>(null);
+  const windowRequestRef = useRef(0);
 
   const [loadingConversations, setLoadingConversations] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -762,9 +781,9 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     return selectedConversation.taken_over_by_name || 'Another admin';
   }, [selectedConversation, myUserId]);
 
-  const showTemplateComposer = useMemo(() => {
-    return (sendError || '').toLowerCase().includes('template');
-  }, [sendError]);
+  // Only templates can go out: the person hasn't written in the last 24 hours.
+  const windowClosed = Boolean(chatWindow && (!chatWindow.open
+    || (chatWindow.expiresAt != null && Date.parse(chatWindow.expiresAt) <= clockNow)));
 
   // The list holds only the chats loaded so far; the server count covers every chat.
   const loadedUnreadChats = useMemo(() => conversations.filter((c) => c.unread_count > 0).length, [conversations]);
@@ -1084,15 +1103,17 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
       const msg = err instanceof Error ? err.message : String(err);
       const windowClosed = msg.includes('24h_window_expired');
       setMessages((prev) => prev.map((m) => (m.id === tempId
-        ? { ...m, status: 'failed', progress: null, errorText: windowClosed ? '24-hour window closed' : msg }
+        ? { ...m, status: 'failed', progress: null, errorText: windowClosed ? '24-hour window closed' : apiErrorText(err) }
         : m)));
-      setSendError(windowClosed ? '24-hour window expired. Use a template message.' : msg);
+      if (windowClosed) { setSendError(null); markWindowClosed(); }
+      else setSendError(apiErrorText(err));
       return !windowClosed;
     }
   }
 
   function openFilePicker(source: AttachSource) {
     setShowAttachMenu(false);
+    if (source === 'template') { setShowTemplates(true); return; }
     const input = source === 'camera' ? cameraInputRef.current
       : source === 'gallery' ? galleryInputRef.current
       : documentInputRef.current;
@@ -1237,26 +1258,68 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
       // Roll back optimistic message on failure
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       const msg = err instanceof Error ? err.message : String(err);
-      setSendError(msg.includes('24h_window_expired') ? '24-hour window expired. Use a template message.' : msg);
+      if (msg.includes('24h_window_expired')) { setSendError(null); markWindowClosed(); }
+      else setSendError(apiErrorText(err));
       setDraft(text);
     }
   }
 
-  async function sendTemplate(conversationId: string) {
-    if (!authHeaderRef.current) return;
-    const name = templateName.trim();
-    if (!name) { setSendError('Template name is required.'); return; }
-    setSendError(null);
+  /** Whether the open chat can get free-form messages (WhatsApp's 24-hour window). */
+  async function loadWindow(conversationId: string) {
+    const seq = ++windowRequestRef.current;
     try {
-      await api(`/conversations/${conversationId}/send-template`, {
-        method: 'POST',
-        body: JSON.stringify({ templateName: name, language: templateLanguage || 'en_US' }),
-      });
-      setTemplateName('');
-      loadMessages(conversationId, { quiet: true });
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : String(err));
+      const data = (await api(`/conversations/${conversationId}/window`)) as MessagingWindow;
+      if (seq !== windowRequestRef.current || selectedIdRef.current !== conversationId) return;
+      setChatWindow({ open: Boolean(data?.open), lastInboundAt: data?.lastInboundAt ?? null, expiresAt: data?.expiresAt ?? null });
+      setClockNow(Date.now());
+    } catch {
+      // Unknown: keep the normal composer; the server still refuses if the window is closed.
+      if (seq === windowRequestRef.current) setChatWindow(null);
     }
+  }
+
+  /** A send was refused because the window is closed: show the banner instead of an error. */
+  function markWindowClosed() {
+    setChatWindow((prev) => ({ open: false, lastInboundAt: prev?.lastInboundAt ?? null, expiresAt: prev?.expiresAt ?? null }));
+    const id = selectedIdRef.current;
+    if (id) loadWindow(id);
+  }
+
+  async function loadTemplates(refresh = false): Promise<InboxTemplate[]> {
+    const cached = templatesRef.current;
+    if (!refresh && cached && Date.now() - cached.at < 5 * 60_000) return cached.list;
+    try {
+      const data = await api(`/templates${refresh ? '?refresh=1' : ''}`);
+      const list = (data?.templates ?? []) as InboxTemplate[];
+      templatesRef.current = { at: Date.now(), list };
+      return list;
+    } catch (err) {
+      throw new Error(apiErrorText(err));
+    }
+  }
+
+  async function sendTemplate(conversationId: string, template: InboxTemplate, values: Record<string, string>) {
+    let res: any;
+    try {
+      res = await api(`/conversations/${conversationId}/send-template`, {
+        method: 'POST',
+        body: JSON.stringify({ templateName: template.name, language: template.language, values }),
+      });
+    } catch (err) {
+      throw new Error(apiErrorText(err));
+    }
+    setShowTemplates(false);
+    setSendError(null);
+    const stored = res?.message ? toViewMessage(res.message) : null;
+    if (!stored) { loadMessages(conversationId, { quiet: true }); return; }
+    if (selectedIdRef.current === conversationId) {
+      pendingScrollRef.current = { kind: 'bottom', smooth: true };
+      setMessages((prev) => (prev.some((m) => m.id === stored.id) ? prev : [...prev, stored].sort(byTime)));
+    }
+    // Chat-list preview: the message text without the template heading.
+    const preview = String(stored.body ?? '').replace(/^\*[^*\n]+\*\n+/, '');
+    patchConversation(conversationId, { last_message_preview: preview, last_message_at: stored.created_at, unread_count: 0 });
+    setConversations((prev) => sortConversations(prev));
   }
 
   async function sendAppointmentMessage(conversationId: string) {
@@ -1325,8 +1388,8 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   }
 
   // Effects and listeners call the latest versions of these functions.
-  const latest = useRef({ loadConversations, loadMessages, appendIncoming, scheduleConversationRefresh, markRead, openChat });
-  latest.current = { loadConversations, loadMessages, appendIncoming, scheduleConversationRefresh, markRead, openChat };
+  const latest = useRef({ loadConversations, loadMessages, appendIncoming, scheduleConversationRefresh, markRead, openChat, loadWindow });
+  latest.current = { loadConversations, loadMessages, appendIncoming, scheduleConversationRefresh, markRead, openChat, loadWindow };
 
   // ── Effects ────────────────────────────────────────────────────────────────
 
@@ -1425,9 +1488,12 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   }, [authHeader, filter]);
 
   useEffect(() => {
+    setChatWindow(null);
+    setShowTemplates(false);
     if (selectedConversationId) {
       latest.current.loadMessages(selectedConversationId);
       latest.current.markRead(selectedConversationId);
+      latest.current.loadWindow(selectedConversationId);
     } else {
       messagesRequestRef.current++;
       setMessages([]);
@@ -1511,13 +1577,23 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     } catch { /* not supported */ }
   }, [unreadChats]);
 
+  // Keeps "window closes in…" current and flips to the closed banner when time runs out.
+  useEffect(() => {
+    if (!selectedConversationId) return;
+    const timer = window.setInterval(() => setClockNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [selectedConversationId]);
+
   // Coming back to the app (phone unlocked, tab re-opened): catch up on anything missed.
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
       latest.current.loadConversations();
       const id = selectedIdRef.current;
-      if (id) latest.current.loadMessages(id, { quiet: true });
+      if (id) {
+        latest.current.loadMessages(id, { quiet: true });
+        latest.current.loadWindow(id);
+      }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
@@ -1533,7 +1609,11 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
         const row = payload.new as any;
         if (!row?.conversation_id) return;
         if (row.direction === 'inbound') playNotificationBeep();
-        if (String(row.conversation_id) === selectedIdRef.current) latest.current.appendIncoming(toViewMessage(row));
+        if (String(row.conversation_id) === selectedIdRef.current) {
+          latest.current.appendIncoming(toViewMessage(row));
+          // They wrote in: the 24-hour window (re)opens.
+          if (row.direction === 'inbound') latest.current.loadWindow(String(row.conversation_id));
+        }
         latest.current.scheduleConversationRefresh(String(row.conversation_id));
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'whatsapp_messages' }, (payload) => {
@@ -1959,11 +2039,16 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                       const m = item.m;
                       const isInbound = m.direction === 'inbound';
                       const failed = m.status === 'failed';
+                      const templateLabel = m.is_template && m.template_name && !String(m.body ?? '').trim().startsWith('[template:') && Boolean(String(m.body ?? '').trim())
+                        ? `📋 Template · ${prettyTemplateName(m.template_name)}`
+                        : null;
                       const label = m.direction === 'ai'
                         ? '🤖 AI reply'
-                        : !isInbound && !m.sent_by_user_id
-                          ? '⚡ Automatic reply'
-                          : null;
+                        : templateLabel
+                          ? templateLabel
+                          : !isInbound && !m.sent_by_user_id
+                            ? '⚡ Automatic reply'
+                            : null;
                       return (
                         <div key={item.key} style={{
                           display: 'flex',
@@ -1980,7 +2065,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                             {label && (
                               <div style={{
                                 fontSize: 11, fontWeight: 700, marginBottom: 2,
-                                color: m.direction === 'ai' ? '#1d4ed8' : '#6b7280',
+                                color: m.direction === 'ai' ? '#1d4ed8' : templateLabel ? '#008069' : '#6b7280',
                               }}>{label}</div>
                             )}
                             <MessageContent m={m} fetchUrl={fetchMediaUrl} />
@@ -2019,11 +2104,20 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                   </div>
                 )}
 
-                <div style={{ position: 'relative' }}>
-                  {showEmoji && <EmojiPicker onPick={insertEmoji} onClose={() => setShowEmoji(false)} />}
-                  {showAttachMenu && <AttachMenu onChoose={openFilePicker} onClose={() => setShowAttachMenu(false)} />}
+                {chatWindow && !isTakenOverByOther && (
+                  <WindowBanner
+                    window={chatWindow}
+                    now={clockNow}
+                    name={selectedHasName ? selectedTitle : 'This person'}
+                    onTemplate={() => setShowTemplates(true)}
+                  />
+                )}
 
-                  {recorder.state !== 'idle' ? (
+                <div style={{ position: 'relative' }}>
+                  {showEmoji && !windowClosed && <EmojiPicker onPick={insertEmoji} onClose={() => setShowEmoji(false)} />}
+                  {showAttachMenu && !windowClosed && <AttachMenu onChoose={openFilePicker} onClose={() => setShowAttachMenu(false)} />}
+
+                  {windowClosed && !isTakenOverByOther ? null : recorder.state !== 'idle' ? (
                     /* Recording a voice note: delete, timer, send */
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
                       <button onClick={() => recorder.cancel()} aria-label="Delete recording" style={COMPOSER_ICON_BUTTON}>
@@ -2139,39 +2233,6 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                     onChange={(e) => { chooseFiles(e.target.files); e.target.value = ''; }} />
                 </div>
 
-                {/* Template composer (shown when 24h window expired) */}
-                {showTemplateComposer && !isTakenOverByOther && (
-                  <div style={{ marginTop: 8, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <input
-                      value={templateName}
-                      onChange={(e) => setTemplateName(e.target.value)}
-                      placeholder="Template name (approved)"
-                      style={{
-                        flex: 1, minWidth: 150, padding: '7px 12px', borderRadius: 8,
-                        border: '1px solid #e5e7eb', fontSize: 16, outline: 'none',
-                      }}
-                    />
-                    <input
-                      value={templateLanguage}
-                      onChange={(e) => setTemplateLanguage(e.target.value)}
-                      placeholder="en_US"
-                      style={{
-                        width: 90, padding: '7px 10px', borderRadius: 8,
-                        border: '1px solid #e5e7eb', fontSize: 16, outline: 'none',
-                      }}
-                    />
-                    <button
-                      onClick={() => sendTemplate(selectedConversation.id)}
-                      style={{
-                        padding: '7px 16px', borderRadius: 8,
-                        background: WA_MID, color: '#fff', border: 'none',
-                        cursor: 'pointer', fontSize: 13, fontWeight: 600,
-                      }}
-                    >
-                      Send Template
-                    </button>
-                  </div>
-                )}
               </div>
             </>
           ) : selectedConversationId ? (
@@ -2228,6 +2289,17 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
           })}
           onCancel={() => { setPendingFiles(null); setAttachCaption(''); }}
           onSend={sendPendingFiles}
+        />
+      )}
+
+      {showTemplates && selectedConversation && (
+        <TemplatePicker
+          chatName={selectedTitle}
+          contactName={selectedConversation.candidate_name || selectedConversation.display_name || null}
+          windowOpen={!windowClosed}
+          loadTemplates={loadTemplates}
+          onSend={(template, values) => sendTemplate(selectedConversation.id, template, values)}
+          onClose={() => setShowTemplates(false)}
         />
       )}
 
