@@ -673,7 +673,7 @@ const AppContent = () => {
           />
         );
       case 'partners':
-        return <PartnerManagement />;
+        return <PartnerManagement canApprove={user.role === 'admin'} />;
       case 'employers':
         return <EmployerManagement onViewJobs={(company) => navigateTab('jobs', { jobsCompany: company })} />;
       case 'jobs':

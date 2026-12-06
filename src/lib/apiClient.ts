@@ -816,6 +816,15 @@ export interface AppUserProfile {
   last_active?: string | null;
 }
 
+export interface PartnerListExtras {
+  candidateCount: number;
+  applicationId?: string | null;
+  applicationStatus?: string | null;
+  partnerType?: string | null;
+  companyName?: string | null;
+  cityCountry?: string | null;
+}
+
 export interface PartnerApplicationProfile {
   id: string;
   phone_number: string | null;
@@ -1171,8 +1180,17 @@ class ApiClient {
     });
   }
 
-  async getPartners(accessToken: string): Promise<{ partners: Array<AppUserProfile & { candidateCount: number }> }> {
-    return this.get<{ partners: Array<AppUserProfile & { candidateCount: number }> }>('/auth/partners', {
+  async getPartners(accessToken: string): Promise<{ partners: Array<AppUserProfile & PartnerListExtras> }> {
+    return this.get<{ partners: Array<AppUserProfile & PartnerListExtras> }>('/auth/partners', {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+  }
+
+  /** Marks the partner's application approved (their WhatsApp CVs are then filed under them). */
+  async approvePartner(userId: string, accessToken: string): Promise<{ applicationId: string; applicationStatus: string }> {
+    return this.post<{ applicationId: string; applicationStatus: string }>(`/auth/partners/${encodeURIComponent(userId)}/approve`, {}, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },

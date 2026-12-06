@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Building2, Calendar, Clock, Mail, Phone, RefreshCw, Search, Users } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Building2, Calendar, Clock, Mail, Phone, RefreshCw, Search, Users } from 'lucide-react';
 import { apiClient, type AppUserProfile } from '../lib/apiClient';
 import { useAuth } from '../lib/authContext';
 import { CandidateProvider } from '../lib/candidateContext';
@@ -24,6 +24,25 @@ interface PartnerWithStats extends AppUserProfile {
   companyName?: string | null;
   cityCountry?: string | null;
   partnerType?: string | null;
+  applicationId?: string | null;
+  applicationStatus?: string | null;
+}
+
+function isApproved(partner: PartnerWithStats) {
+  const status = String(partner.applicationStatus || '').toLowerCase();
+  return status === 'approved' || status === 'active';
+}
+
+/** Approval decides whether CVs this partner sends on WhatsApp are filed under them. */
+function ApprovalBadge({ partner }: { partner: PartnerWithStats }) {
+  if (!partner.applicationId) return null;
+  return isApproved(partner) ? (
+    <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700 flex items-center gap-1">
+      <BadgeCheck className="w-3 h-3" /> Approved
+    </span>
+  ) : (
+    <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-700">Awaiting approval</span>
+  );
 }
 
 // ─── Partner card ────────────────────────────────────────────────────────────
@@ -83,9 +102,12 @@ function PartnerCard({ partner, onClick }: { partner: PartnerWithStats; onClick:
           <Users className="w-4 h-4" />
           <span>{partner.candidateCount ?? '—'} candidates</span>
         </div>
-        {partner.partnerType && (
-          <span className="text-xs px-2 py-0.5 bg-blue-50 text-blue-600 rounded-full">{partner.partnerType}</span>
-        )}
+        <div className="flex items-center gap-1.5">
+          {partner.partnerType && (
+            <span className="text-xs px-2 py-0.5 bg-blue-50 text-blue-600 rounded-full">{partner.partnerType}</span>
+          )}
+          <ApprovalBadge partner={partner} />
+        </div>
         <span className="text-xs text-blue-500 font-medium">View →</span>
       </div>
     </button>
@@ -94,7 +116,7 @@ function PartnerCard({ partner, onClick }: { partner: PartnerWithStats; onClick:
 
 // ─── Main component ──────────────────────────────────────────────────────────
 
-export function PartnerManagement() {
+export function PartnerManagement({ canApprove = false }: { canApprove?: boolean }) {
   const { session } = useAuth();
   const accessToken = session?.access_token;
   const [partners, setPartners] = useState<PartnerWithStats[]>([]);
@@ -104,6 +126,8 @@ export function PartnerManagement() {
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'newest' | 'candidates'>('newest');
   const [selectedPartner, setSelectedPartner] = useState<PartnerWithStats | null>(null);
+  const [approving, setApproving] = useState(false);
+  const [approveError, setApproveError] = useState<string | null>(null);
 
   // ── Fetch partners with candidate counts (single round-trip) ────────────
   // Sorting is applied in the render (derived), so the toggle/refresh never refetch.
@@ -134,6 +158,22 @@ export function PartnerManagement() {
     setRefreshing(false);
   };
 
+  const handleApprove = async (partner: PartnerWithStats) => {
+    if (!accessToken || approving) return;
+    setApproving(true);
+    setApproveError(null);
+    try {
+      const result = await apiClient.approvePartner(partner.id, accessToken);
+      const patch = { applicationId: result.applicationId, applicationStatus: result.applicationStatus };
+      setPartners((prev) => prev.map((p) => (p.id === partner.id ? { ...p, ...patch } : p)));
+      setSelectedPartner((prev) => (prev && prev.id === partner.id ? { ...prev, ...patch } : prev));
+    } catch (e: any) {
+      setApproveError(e?.message || 'Could not approve this partner');
+    } finally {
+      setApproving(false);
+    }
+  };
+
   // ── Filtered list ────────────────────────────────────────────────────────
 
   const sorted = [...partners].sort((a, b) => {
@@ -162,7 +202,7 @@ export function PartnerManagement() {
           {/* Header bar */}
           <div className="flex items-center gap-3 px-6 py-4 bg-white border-b border-gray-200">
             <button
-              onClick={() => setSelectedPartner(null)}
+              onClick={() => { setSelectedPartner(null); setApproveError(null); }}
               className="flex items-center gap-1.5 text-sm text-gray-600 hover:text-gray-900 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -178,9 +218,24 @@ export function PartnerManagement() {
                 <span className="text-sm text-gray-400">· {selectedPartner.companyName}</span>
               )}
             </div>
-            <div className="ml-auto flex items-center gap-1.5 text-sm text-gray-500">
-              <Users className="w-4 h-4" />
-              <span>{selectedPartner.candidateCount ?? 0} candidates</span>
+            <div className="ml-auto flex items-center gap-3">
+              {approveError && <span className="text-xs text-red-600">{approveError}</span>}
+              <ApprovalBadge partner={selectedPartner} />
+              {canApprove && selectedPartner.applicationId && !isApproved(selectedPartner) && (
+                <button
+                  onClick={() => handleApprove(selectedPartner)}
+                  disabled={approving}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-600 text-white text-sm font-medium hover:bg-green-700 disabled:opacity-50"
+                  title="Approve: CVs this partner sends on WhatsApp will be filed under them"
+                >
+                  <BadgeCheck className="w-4 h-4" />
+                  {approving ? 'Approving…' : 'Approve partner'}
+                </button>
+              )}
+              <div className="flex items-center gap-1.5 text-sm text-gray-500">
+                <Users className="w-4 h-4" />
+                <span>{selectedPartner.candidateCount ?? 0} candidates</span>
+              </div>
             </div>
           </div>
 

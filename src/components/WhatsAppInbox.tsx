@@ -192,22 +192,55 @@ type Conversation = {
   taken_over_by_name?: string | null;
   /** Starred by the signed-in staff member. */
   is_favorite?: boolean;
+  /** Who the chat is with (migration 047). `contact_type_check` = an automatic guess staff should confirm. */
+  contact_type?: ContactType | null;
+  contact_type_check?: boolean;
+  contact_type_source?: string | null;
 };
 
-type ChatFilter = 'all' | 'unread' | 'favorites' | 'mine';
+type ContactType = 'job_seeker' | 'candidate' | 'employer' | 'agency' | 'partner' | 'staff' | 'other' | 'unknown';
+const CONTACT_TYPE_OPTIONS: Array<{ value: ContactType; label: string }> = [
+  { value: 'job_seeker', label: 'Job seeker' },
+  { value: 'candidate', label: 'Candidate' },
+  { value: 'employer', label: 'Employer' },
+  { value: 'agency', label: 'Agency' },
+  { value: 'partner', label: 'Partner' },
+  { value: 'staff', label: 'Staff' },
+  { value: 'other', label: 'Other' },
+];
+/** Small label on list rows, only for the business contacts staff filter on. */
+const CONTACT_TYPE_BADGE: Partial<Record<ContactType, { label: string; bg: string; fg: string }>> = {
+  employer: { label: 'Employer', bg: '#fef3c7', fg: '#92400e' },
+  agency: { label: 'Agency', bg: '#ede9fe', fg: '#5b21b6' },
+  partner: { label: 'Partner', bg: '#ede9fe', fg: '#5b21b6' },
+};
+
+type ChatFilter = 'all' | 'unread' | 'favorites' | 'mine' | 'employers' | 'agencies';
 const CHAT_FILTERS: Array<{ key: ChatFilter; label: string }> = [
   { key: 'all', label: 'All' },
   { key: 'unread', label: 'Unread' },
   { key: 'favorites', label: 'Favorites' },
   { key: 'mine', label: 'Mine' },
+  { key: 'employers', label: 'Employers' },
+  { key: 'agencies', label: 'Agencies' },
 ];
+const TYPE_FILTER_KEYS: ChatFilter[] = ['employers', 'agencies'];
 const FILTER_STORAGE_KEY = 'waInboxFilter';
-type FilterCounts = { unread: number; favorites: number; mine: number; favoritesAvailable: boolean };
+type FilterCounts = {
+  unread: number;
+  favorites: number;
+  mine: number;
+  favoritesAvailable: boolean;
+  employers: number;
+  agencies: number;
+  /** False until migration 047 (contact types) has run. */
+  typesAvailable: boolean;
+};
 
 function savedFilter(): ChatFilter {
   try {
     const v = window.localStorage.getItem(FILTER_STORAGE_KEY);
-    return v === 'unread' || v === 'favorites' || v === 'mine' ? v : 'all';
+    return v === 'unread' || v === 'favorites' || v === 'mine' || v === 'employers' || v === 'agencies' ? v : 'all';
   } catch {
     return 'all';
   }
@@ -709,6 +742,8 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   const [sendError, setSendError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [modeError, setModeError] = useState<string | null>(null);
+  const [typeError, setTypeError] = useState<string | null>(null);
+  const [typeSaving, setTypeSaving] = useState(false);
   const [modeLoading, setModeLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -800,6 +835,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   const loadedUnreadChats = useMemo(() => conversations.filter((c) => c.unread_count > 0).length, [conversations]);
   const unreadChats = filterCounts?.unread ?? loadedUnreadChats;
   const favoritesAvailable = filterCounts?.favoritesAvailable !== false;
+  const typesAvailable = filterCounts?.typesAvailable === true;
 
   const isSearching = searchQuery.trim().length >= 2;
   const visibleConversations = isSearching ? (searchResults ?? []) : conversations;
@@ -976,6 +1012,9 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
             favorites: Number(data.favorites) || 0,
             mine: Number(data.mine) || 0,
             favoritesAvailable: data.favoritesAvailable !== false,
+            employers: Number(data.employers) || 0,
+            agencies: Number(data.agencies) || 0,
+            typesAvailable: data.typesAvailable === true,
           });
         }
       } catch { /* keep showing the loaded-list count */ }
@@ -988,6 +1027,8 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
       case 'unread': return conv.unread_count > 0;
       case 'favorites': return Boolean(conv.is_favorite);
       case 'mine': return Boolean(myUserId) && conv.taken_over_by === myUserId;
+      case 'employers': return conv.contact_type === 'employer';
+      case 'agencies': return conv.contact_type === 'agency' || conv.contact_type === 'partner';
       default: return true;
     }
   }
@@ -1009,6 +1050,30 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     } catch (err) {
       patchConversation(conversationId, { is_favorite: !favorite });
       setLoadError(`Couldn't update favorites: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    refreshCounts();
+  }
+
+  /** Staff say who the chat is with; this also confirms an automatic guess. */
+  async function setContactType(conversationId: string, type: ContactType | null) {
+    setTypeError(null);
+    setTypeSaving(true);
+    try {
+      const conv = (await api(`/conversations/${conversationId}/type`, {
+        method: 'PATCH',
+        body: JSON.stringify({ type }),
+      })) as Conversation;
+      patchConversation(conversationId, {
+        contact_type: conv?.contact_type ?? type,
+        contact_type_check: false,
+        contact_type_source: conv?.contact_type_source ?? (type ? 'staff' : 'none'),
+      });
+      // The chat stays on screen even if it no longer fits the Employers/Agencies filter;
+      // the list catches up on the next reload.
+    } catch (err) {
+      setTypeError(`Couldn't save: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setTypeSaving(false);
     }
     refreshCounts();
   }
@@ -1710,11 +1775,16 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                 className="wa-filter-chips"
                 style={{ display: 'flex', gap: 6, marginTop: 8, overflowX: 'auto', scrollbarWidth: 'none' }}
               >
-                {CHAT_FILTERS.filter((f) => f.key !== 'favorites' || favoritesAvailable).map((f) => {
+                {CHAT_FILTERS.filter((f) => (
+                  (f.key !== 'favorites' || favoritesAvailable)
+                  && (!TYPE_FILTER_KEYS.includes(f.key) || typesAvailable || filter === f.key)
+                )).map((f) => {
                   const active = filter === f.key;
                   const count = f.key === 'unread' ? filterCounts?.unread
                     : f.key === 'favorites' ? filterCounts?.favorites
                     : f.key === 'mine' ? filterCounts?.mine
+                    : f.key === 'employers' ? filterCounts?.employers
+                    : f.key === 'agencies' ? filterCounts?.agencies
                     : undefined;
                   return (
                     <button
@@ -1779,7 +1849,15 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                         ? 'No favorites yet. Open a chat and tap the ☆ star to keep it here.'
                         : filter === 'mine'
                           ? 'No chats taken over by you. Chats you take over show up here.'
-                          : 'No conversations yet.'}
+                          : filter === 'employers'
+                            ? (typesAvailable
+                              ? 'No employer chats yet. Open a chat and set "Who" to Employer to keep it here.'
+                              : 'Employer and agency lists switch on once the database update (047) has run.')
+                            : filter === 'agencies'
+                              ? (typesAvailable
+                                ? 'No agency or partner chats yet. Open a chat and set "Who" to Agency to keep it here.'
+                                : 'Employer and agency lists switch on once the database update (047) has run.')
+                              : 'No conversations yet.'}
               </div>
             )}
             {visibleConversations.map((c) => {
@@ -1821,6 +1899,18 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexShrink: 0 }}>
                         {c.is_favorite && (
                           <Star size={13} color="#8696a0" fill="#8696a0" aria-label="Favorite" />
+                        )}
+                        {c.contact_type && CONTACT_TYPE_BADGE[c.contact_type] && (
+                          <span
+                            title={c.contact_type_check ? 'Automatic guess — open the chat to confirm' : undefined}
+                            style={{
+                              fontSize: 10, padding: '2px 6px', borderRadius: 8, fontWeight: 600,
+                              background: CONTACT_TYPE_BADGE[c.contact_type]!.bg,
+                              color: CONTACT_TYPE_BADGE[c.contact_type]!.fg,
+                            }}
+                          >
+                            {CONTACT_TYPE_BADGE[c.contact_type]!.label}{c.contact_type_check ? '?' : ''}
+                          </span>
                         )}
                         {unread && (
                           <span style={{
@@ -2005,6 +2095,45 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                   >
                     Return to AI
                   </button>
+                )}
+
+                {typesAvailable && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#374151', fontWeight: 600 }}>
+                    Who:
+                    <select
+                      value={selectedConversation.contact_type && selectedConversation.contact_type !== 'unknown'
+                        ? selectedConversation.contact_type : ''}
+                      disabled={typeSaving}
+                      onChange={(e) => setContactType(selectedConversation.id, (e.target.value || null) as ContactType | null)}
+                      aria-label="Who is this chat with"
+                      style={{
+                        padding: '4px 8px', borderRadius: 14, fontSize: 12, fontWeight: 600,
+                        border: '1px solid #d1d5db', background: '#fff', color: '#111827', cursor: 'pointer',
+                      }}
+                    >
+                      <option value="">Not set</option>
+                      {CONTACT_TYPE_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {typesAvailable && selectedConversation.contact_type_check && selectedConversation.contact_type && (
+                  <button
+                    onClick={() => setContactType(selectedConversation.id, selectedConversation.contact_type as ContactType)}
+                    disabled={typeSaving}
+                    title="This was an automatic guess from the messages. Confirm it, or pick the right one."
+                    style={{
+                      padding: '4px 10px', borderRadius: 14, fontSize: 12, fontWeight: 700,
+                      background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', cursor: 'pointer',
+                      opacity: typeSaving ? 0.5 : 1,
+                    }}
+                  >
+                    Guess — confirm?
+                  </button>
+                )}
+                {typeError && (
+                  <span style={{ fontSize: 11, color: '#dc2626' }}>{typeError}</span>
                 )}
 
                 {modeError && (
