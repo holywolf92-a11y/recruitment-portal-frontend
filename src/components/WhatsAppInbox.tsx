@@ -464,6 +464,13 @@ function WaAvatar({ name, size = 44, unknown = false }: { name: string; size?: n
 
 type FetchMediaUrl = (id: string) => Promise<string | null>;
 
+// Messages whose file WhatsApp has already deleted (it keeps customers' files about 7 days).
+const expiredMedia = new Set<string>();
+
+function unavailableLabel(messageId: string): string {
+  return expiredMedia.has(messageId) ? 'expired on WhatsApp' : "couldn't load — reopen the chat to retry";
+}
+
 function useMediaUrl(messageId: string, fetchUrl: FetchMediaUrl) {
   const [state, setState] = useState<{ url: string | null; loading: boolean }>({ url: null, loading: true });
   useEffect(() => {
@@ -493,7 +500,7 @@ function MediaNote({ children }: { children: React.ReactNode }) {
 function VoicePlayer({ messageId, fetchUrl }: { messageId: string; fetchUrl: FetchMediaUrl }) {
   const { url, loading } = useMediaUrl(messageId, fetchUrl);
   if (loading) return <MediaNote>🎤 Loading voice message…</MediaNote>;
-  if (!url) return <MediaNote>🎤 Voice message (not available yet)</MediaNote>;
+  if (!url) return <MediaNote>🎤 Voice message ({unavailableLabel(messageId)})</MediaNote>;
   return (
     // eslint-disable-next-line jsx-a11y/media-has-caption
     <audio controls preload="metadata" src={url} style={{ width: 250, maxWidth: '100%', height: 40, display: 'block' }} />
@@ -503,7 +510,7 @@ function VoicePlayer({ messageId, fetchUrl }: { messageId: string; fetchUrl: Fet
 function VideoPlayer({ messageId, fetchUrl }: { messageId: string; fetchUrl: FetchMediaUrl }) {
   const { url, loading } = useMediaUrl(messageId, fetchUrl);
   if (loading) return <MediaNote>🎥 Loading video…</MediaNote>;
-  if (!url) return <MediaNote>🎥 Video (not available yet)</MediaNote>;
+  if (!url) return <MediaNote>🎥 Video ({unavailableLabel(messageId)})</MediaNote>;
   return (
     // eslint-disable-next-line jsx-a11y/media-has-caption
     <video controls playsInline preload="metadata" src={url}
@@ -532,7 +539,7 @@ function InlineImage({ messageId, fileName, fetchUrl }: {
     );
   }
 
-  if (!url || errored) return <MediaNote>📷 {fileName || 'Photo'} (not available yet)</MediaNote>;
+  if (!url || errored) return <MediaNote>📷 {fileName || 'Photo'} ({unavailableLabel(messageId)})</MediaNote>;
 
   return (
     <a href={url} target="_blank" rel="noopener noreferrer" title={fileName || 'View full size'}
@@ -592,7 +599,11 @@ function DocumentChip({ messageId, fileName, fetchUrl }: {
         {state === 'loading' ? <Clock size={15} color={WA_MID} /> : <Download size={15} color={WA_MID} />}
       </button>
       {state === 'missing' && (
-        <div style={{ fontSize: 11.5, color: '#b91c1c', marginTop: 4 }}>Not available yet — try again in a minute.</div>
+        <div style={{ fontSize: 11.5, color: '#b91c1c', marginTop: 4 }}>
+          {expiredMedia.has(messageId)
+            ? 'Expired on WhatsApp — ask them to send it again.'
+            : 'Could not open it — try again in a minute.'}
+        </div>
       )}
     </div>
   );
@@ -887,6 +898,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
       const data = await api(`/messages/${messageId}/media-url`);
       const url = data?.url ?? null;
       if (url) mediaUrlCacheRef.current[messageId] = url;
+      if (!url && data?.expired) expiredMedia.add(messageId);
       return url;
     } catch {
       return null;
