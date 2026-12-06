@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE_URL, apiClient, type Candidate } from '../lib/apiClient';
 import { useAuth, supabase } from '../lib/authContext';
 import { StaffAlertsButton } from './StaffAlertsButton';
 import {
-  ArrowLeft, Briefcase, CalendarClock, CheckCheck, Download, ExternalLink,
-  FileText, Globe, Mic, Phone, Search, Send, Smile, Paperclip, Smartphone,
-  User, X,
+  AlertCircle, ArrowLeft, Briefcase, CalendarClock, Check, CheckCheck, ChevronUp, Clock, Download,
+  ExternalLink, FileText, Globe, Phone, Search, Send, User, X,
 } from 'lucide-react';
-
-// APK download URL — Falisha Agent Android App (built via EAS)
-const AGENT_APK_URL = 'https://expo.dev/artifacts/eas/4UHM4fr7khi7epQohrvcHL.apk';
+import {
+  cleanBody, cleanPreview, conversationTitle, dayLabel, formatPhone, hasContactName,
+  isInternalWhatsAppId, listTimeLabel, unreadBadge,
+} from '../lib/whatsappInboxFormat';
 
 // ─── Candidate side panel ────────────────────────────────────────────────────
 
@@ -155,6 +155,9 @@ const WA_MID     = '#128C7E';
 const WA_LIGHT   = '#25D366';
 const WA_OUT_BG  = '#DCF8C6';   // outbound bubble
 const WA_CHAT_BG = '#E5DDD5';   // chat area background
+const WA_TICK_BLUE = '#34B7F1'; // "read" ticks
+
+const FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
 type ReplyMode = 'ai' | 'human';
 
@@ -173,6 +176,8 @@ type Conversation = {
   taken_over_by_name?: string | null;
 };
 
+type BotButton = { id?: string; title?: string };
+
 type Message = {
   id: string;
   conversation_id: string;
@@ -184,6 +189,15 @@ type Message = {
   media_id: string | null;
   mime_type: string | null;
   file_name: string | null;
+  sent_by_user_id?: string | null;
+  is_template?: boolean;
+  template_name?: string | null;
+  /** Buttons a bot message offered (shown as chips under the text). */
+  buttons?: BotButton[] | null;
+  /** Bot message kind, e.g. "bot_interactive". */
+  kind?: string | null;
+  /** The original WhatsApp message for inbound rows (button replies, reactions, locations…). */
+  inbound?: any;
 };
 
 type AppointmentType = 'Interview' | 'Document Review' | 'Follow-up' | 'In-person Visit' | 'Video Call';
@@ -198,20 +212,11 @@ interface AppointmentForm {
   notes: string;
 }
 
-// ─── Utility functions ──────────────────────────────────────────────────────
+type PendingScroll =
+  | { kind: 'bottom'; smooth: boolean }
+  | { kind: 'keep'; fromHeight: number; fromTop: number };
 
-function formatListTime(value: string | null) {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const now = new Date();
-  const isToday = date.toDateString() === now.toDateString();
-  if (isToday) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return date.toLocaleDateString([], { day: '2-digit', month: '2-digit', year: '2-digit' });
-}
+// ─── Utility functions ──────────────────────────────────────────────────────
 
 function formatBubbleTime(value: string) {
   const date = new Date(value);
@@ -254,6 +259,120 @@ async function fetchJson(url: string, options: RequestInit) {
   return res.json();
 }
 
+/** Accepts both API rows (slim columns) and realtime rows (full `raw` payload). */
+function toViewMessage(row: any): Message {
+  const raw = row?.raw && typeof row.raw === 'object' ? row.raw : null;
+  const inbound = row?.inbound ?? raw?.entry?.[0]?.changes?.[0]?.value?.messages?.[0] ?? null;
+  const buttons = Array.isArray(row?.buttons) ? row.buttons : Array.isArray(raw?.buttons) ? raw.buttons : null;
+  const kind = typeof row?.kind === 'string' ? row.kind : typeof raw?.kind === 'string' ? raw.kind : null;
+  return {
+    id: String(row.id),
+    conversation_id: String(row.conversation_id),
+    direction: row.direction,
+    body: row.body ?? null,
+    message_type: row.message_type || 'text',
+    status: row.status || 'sent',
+    created_at: row.created_at,
+    media_id: row.media_id ?? null,
+    mime_type: row.mime_type ?? null,
+    file_name: row.file_name ?? null,
+    sent_by_user_id: row.sent_by_user_id ?? null,
+    is_template: Boolean(row.is_template),
+    template_name: row.template_name ?? null,
+    buttons,
+    kind,
+    inbound,
+  };
+}
+
+function byTime(a: Message, b: Message) {
+  return (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0);
+}
+
+/** Union of two message lists by id (later list wins), oldest first. */
+function mergeMessages(a: Message[], b: Message[]): Message[] {
+  const map = new Map<string, Message>();
+  for (const m of a) map.set(m.id, m);
+  for (const m of b) map.set(m.id, { ...(map.get(m.id) ?? {}), ...m });
+  return Array.from(map.values()).sort(byTime);
+}
+
+function sortConversations(list: Conversation[]) {
+  return [...list].sort(
+    (a, b) => (Date.parse(b.last_message_at || '') || 0) - (Date.parse(a.last_message_at || '') || 0),
+  );
+}
+
+function upsertConversation(list: Conversation[], conv: Conversation): Conversation[] {
+  return sortConversations([conv, ...list.filter((c) => c.id !== conv.id)]);
+}
+
+function appendConversations(list: Conversation[], more: Conversation[]): Conversation[] {
+  const seen = new Set(list.map((c) => c.id));
+  return [...list, ...more.filter((c) => !seen.has(c.id))];
+}
+
+/** Text shown in a bubble, without internal tags. */
+function bubbleBody(m: Message): string | null {
+  const raw = String(m.body ?? '');
+  if (/^\[(template:|FALISHA_BRIDGE\])/.test(raw.trim())) return cleanPreview(raw);
+  return cleanBody(raw);
+}
+
+/** Extra line for inbound messages that aren't plain text (button replies, reactions…). */
+function inboundExtra(m: Message): { text: string; href?: string } | null {
+  const msg = m.inbound;
+  if (!msg || m.direction !== 'inbound') return null;
+  const reply = msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || msg.button?.text;
+  if (reply) return { text: `↩ ${reply}` };
+  if (msg.reaction?.emoji) return { text: `${msg.reaction.emoji} Reacted to a message` };
+  if (msg.location) {
+    const { latitude, longitude, name, address } = msg.location;
+    const href = latitude != null && longitude != null ? `https://maps.google.com/?q=${latitude},${longitude}` : undefined;
+    return { text: `📍 ${name || address || 'Shared a location'}`, href };
+  }
+  if (Array.isArray(msg.contacts) && msg.contacts[0]) {
+    const c = msg.contacts[0];
+    const name = c.name?.formatted_name || 'Contact';
+    const phone = c.phones?.[0]?.phone || c.phones?.[0]?.wa_id || '';
+    return { text: `👤 ${name}${phone ? ` · ${phone}` : ''}` };
+  }
+  return null;
+}
+
+// WhatsApp-style formatting: *bold*, _italic_, and clickable links. No lookbehind (older
+// iPhones can't parse it).
+const RICH_TEXT_RE =
+  /(https?:\/\/[^\s]+)|(^|[\s(])\*([^*\n]+)\*(?=$|[\s.,!?:;)])|(^|[\s(])_([^_\n]+)_(?=$|[\s.,!?:;)])/g;
+
+function renderRichText(text: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  let key = 0;
+  RICH_TEXT_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = RICH_TEXT_RE.exec(text))) {
+    if (match.index > last) out.push(text.slice(last, match.index));
+    if (match[1]) {
+      out.push(
+        <a key={key++} href={match[1]} target="_blank" rel="noopener noreferrer"
+          style={{ color: '#027eb5', textDecoration: 'underline', wordBreak: 'break-all' }}>{match[1]}</a>,
+      );
+    } else if (match[3] !== undefined) {
+      out.push(match[2], <strong key={key++}>{match[3]}</strong>);
+    } else if (match[5] !== undefined) {
+      out.push(match[4], <em key={key++}>{match[5]}</em>);
+    }
+    last = RICH_TEXT_RE.lastIndex;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function isNarrowScreen() {
+  return typeof window !== 'undefined' && window.matchMedia?.('(max-width: 639px)').matches;
+}
+
 // ─── Avatar ─────────────────────────────────────────────────────────────────
 
 const AVATAR_COLOURS = [
@@ -261,9 +380,19 @@ const AVATAR_COLOURS = [
   '#66BB6A', '#FFA726', '#EC407A', '#7E57C2',
 ];
 
-function WaAvatar({ name, size = 44 }: { name: string; size?: number }) {
+function WaAvatar({ name, size = 44, unknown = false }: { name: string; size?: number; unknown?: boolean }) {
+  if (unknown) {
+    return (
+      <div style={{
+        width: size, height: size, borderRadius: '50%', background: '#cfd8dc',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+      }}>
+        <User size={Math.round(size * 0.55)} color="#fff" />
+      </div>
+    );
+  }
   const initials = initialsFromName(name);
-  const colour = AVATAR_COLOURS[(name.charCodeAt(0) ?? 0) % AVATAR_COLOURS.length];
+  const colour = AVATAR_COLOURS[(name.charCodeAt(0) || 0) % AVATAR_COLOURS.length];
   return (
     <div style={{
       width: size, height: size, borderRadius: '50%',
@@ -276,131 +405,209 @@ function WaAvatar({ name, size = 44 }: { name: string; size?: number }) {
   );
 }
 
-// ─── VoicePlayer ─────────────────────────────────────────────────────────────
+// ─── Media ──────────────────────────────────────────────────────────────────
 
-function VoicePlayer({ messageId, fetchUrl }: {
-  messageId: string;
-  fetchUrl: (id: string) => Promise<string | null>;
-}) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+type FetchMediaUrl = (id: string) => Promise<string | null>;
 
-  const load = async () => {
-    if (url || loading) return;
-    setLoading(true);
-    const loaded = await fetchUrl(messageId);
-    setUrl(loaded);
-    setLoading(false);
-  };
+function useMediaUrl(messageId: string, fetchUrl: FetchMediaUrl) {
+  const [state, setState] = useState<{ url: string | null; loading: boolean }>({ url: null, loading: true });
+  useEffect(() => {
+    let cancelled = false;
+    setState({ url: null, loading: true });
+    fetchUrl(messageId)
+      .then((url) => { if (!cancelled) setState({ url, loading: false }); })
+      .catch(() => { if (!cancelled) setState({ url: null, loading: false }); });
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messageId]);
+  return state;
+}
 
-  if (loading) return <span style={{ fontSize: 12, color: '#6b7280' }}>Loading audio…</span>;
-
-  if (!url) {
-    return (
-      <button
-        onClick={load}
-        style={{
-          display: 'flex', alignItems: 'center', gap: 7,
-          background: 'rgba(0,0,0,0.07)', borderRadius: 20,
-          padding: '5px 12px', border: 'none', cursor: 'pointer',
-          fontSize: 12, color: '#374151',
-        }}
-      >
-        <Mic size={13} /> Voice message — tap to load
-      </button>
-    );
-  }
-
+function MediaNote({ children }: { children: React.ReactNode }) {
   return (
-    // eslint-disable-next-line jsx-a11y/media-has-caption
-    <audio controls style={{ maxWidth: '100%', height: 36, display: 'block' }}>
-      <source src={url} />
-    </audio>
+    <div style={{
+      display: 'flex', alignItems: 'center', gap: 8,
+      background: 'rgba(0,0,0,0.06)', borderRadius: 10,
+      padding: '7px 10px', fontSize: 12.5, color: '#4b5563',
+    }}>
+      {children}
+    </div>
   );
 }
 
-// ─── InlineImage ──────────────────────────────────────────────────────────────
+function VoicePlayer({ messageId, fetchUrl }: { messageId: string; fetchUrl: FetchMediaUrl }) {
+  const { url, loading } = useMediaUrl(messageId, fetchUrl);
+  if (loading) return <MediaNote>🎤 Loading voice message…</MediaNote>;
+  if (!url) return <MediaNote>🎤 Voice message (not available yet)</MediaNote>;
+  return (
+    // eslint-disable-next-line jsx-a11y/media-has-caption
+    <audio controls preload="metadata" src={url} style={{ width: 250, maxWidth: '100%', height: 40, display: 'block' }} />
+  );
+}
+
+function VideoPlayer({ messageId, fetchUrl }: { messageId: string; fetchUrl: FetchMediaUrl }) {
+  const { url, loading } = useMediaUrl(messageId, fetchUrl);
+  if (loading) return <MediaNote>🎥 Loading video…</MediaNote>;
+  if (!url) return <MediaNote>🎥 Video (not available yet)</MediaNote>;
+  return (
+    // eslint-disable-next-line jsx-a11y/media-has-caption
+    <video controls playsInline preload="metadata" src={url}
+      style={{ display: 'block', width: 260, maxWidth: '100%', maxHeight: 320, borderRadius: 10, background: '#000' }} />
+  );
+}
 
 function InlineImage({ messageId, fileName, fetchUrl }: {
   messageId: string;
   fileName: string | null;
-  fetchUrl: (id: string) => Promise<string | null>;
+  fetchUrl: FetchMediaUrl;
 }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const { url, loading } = useMediaUrl(messageId, fetchUrl);
   const [errored, setErrored] = useState(false);
-
-  // Auto-load the image URL on mount
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    fetchUrl(messageId).then((loaded) => {
-      if (!cancelled) {
-        setUrl(loaded);
-        setLoading(false);
-      }
-    }).catch(() => {
-      if (!cancelled) setLoading(false);
-    });
-    return () => { cancelled = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messageId]);
 
   if (loading) {
     return (
       <div style={{
-        width: 200, height: 140, borderRadius: 10,
+        width: 220, maxWidth: '100%', height: 150, borderRadius: 10,
         background: 'rgba(0,0,0,0.06)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         fontSize: 12, color: '#9ca3af',
       }}>
-        Loading image…
+        Loading photo…
       </div>
     );
   }
 
-  if (!url || errored) {
-    return (
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: 8,
-        background: 'rgba(0,0,0,0.07)', borderRadius: 10,
-        padding: '7px 10px', fontSize: 12, color: '#374151',
-      }}>
-        <span style={{ fontSize: 17 }}>📷</span>
-        <span>{fileName || 'Image'} (unavailable)</span>
-      </div>
-    );
-  }
+  if (!url || errored) return <MediaNote>📷 {fileName || 'Photo'} (not available yet)</MediaNote>;
 
   return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={fileName || 'View full size'}
-      style={{ display: 'block', textDecoration: 'none' }}
-    >
+    <a href={url} target="_blank" rel="noopener noreferrer" title={fileName || 'View full size'}
+      style={{ display: 'block', textDecoration: 'none' }}>
       <img
         src={url}
-        alt={fileName || 'Image'}
+        alt={fileName || 'Photo'}
         onError={() => setErrored(true)}
         style={{
-          display: 'block',
-          maxWidth: 240,
-          maxHeight: 220,
-          width: 'auto',
-          height: 'auto',
-          borderRadius: 10,
-          cursor: 'pointer',
-          objectFit: 'cover',
+          display: 'block', maxWidth: 'min(260px, 100%)', maxHeight: 260,
+          width: 'auto', height: 'auto', borderRadius: 10, cursor: 'pointer', objectFit: 'cover',
         }}
       />
-      {fileName && (
-        <div style={{ fontSize: 11, color: '#6b7280', marginTop: 3, paddingLeft: 2 }}>
-          {fileName}
+    </a>
+  );
+}
+
+function DocumentChip({ messageId, fileName, fetchUrl }: {
+  messageId: string;
+  fileName: string | null;
+  fetchUrl: FetchMediaUrl;
+}) {
+  const [state, setState] = useState<'idle' | 'loading' | 'missing'>('idle');
+
+  const open = async () => {
+    // Open the tab during the tap itself (phones block pop-ups opened later), then point it
+    // at the file once we have the link.
+    const win = window.open('', '_blank');
+    setState('loading');
+    const url = await fetchUrl(messageId);
+    if (url) {
+      if (win) win.location.href = url;
+      else window.location.href = url;
+      setState('idle');
+    } else {
+      win?.close();
+      setState('missing');
+    }
+  };
+
+  return (
+    <div>
+      <button
+        onClick={open}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left',
+          background: 'rgba(0,0,0,0.06)', borderRadius: 8, border: 'none', cursor: 'pointer',
+          padding: '8px 10px',
+        }}
+        aria-label={`Open ${fileName || 'document'}`}
+      >
+        <FileText size={20} color={WA_MID} style={{ flexShrink: 0 }} />
+        <span style={{
+          fontSize: 13, flex: 1, color: '#374151', fontWeight: 500, minWidth: 0,
+          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        }}>{fileName || 'Document'}</span>
+        {state === 'loading' ? <Clock size={15} color={WA_MID} /> : <Download size={15} color={WA_MID} />}
+      </button>
+      {state === 'missing' && (
+        <div style={{ fontSize: 11.5, color: '#b91c1c', marginTop: 4 }}>Not available yet — try again in a minute.</div>
+      )}
+    </div>
+  );
+}
+
+function MessageTicks({ status }: { status: string }) {
+  if (status === 'sending') return <Clock size={12} color="#8696a0" aria-label="Sending" />;
+  if (status === 'failed') return <AlertCircle size={13} color="#dc2626" aria-label="Not delivered" />;
+  if (status === 'read') return <CheckCheck size={15} color={WA_TICK_BLUE} aria-label="Read" />;
+  if (status === 'delivered') return <CheckCheck size={15} color="#8696a0" aria-label="Delivered" />;
+  return <Check size={15} color="#8696a0" aria-label="Sent" />;
+}
+
+function DayDivider({ label }: { label: string }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'center', margin: '10px 0 6px', position: 'sticky', top: 4, zIndex: 1 }}>
+      <span style={{
+        background: '#e1f2fb', color: '#54656f', fontSize: 11.5, fontWeight: 600,
+        padding: '4px 12px', borderRadius: 8, boxShadow: '0 1px 1px rgba(0,0,0,0.08)',
+      }}>{label}</span>
+    </div>
+  );
+}
+
+function MessageContent({ m, fetchUrl }: { m: Message; fetchUrl: FetchMediaUrl }) {
+  const type = m.message_type;
+  const isImage = type === 'image' || type === 'sticker';
+  const isAudio = type === 'audio';
+  const isVideo = type === 'video';
+  const isDocument = type === 'document';
+  const isMedia = isImage || isAudio || isVideo || isDocument;
+  const extra = inboundExtra(m);
+  const body = bubbleBody(m);
+  const fallback = !isMedia && !body && !extra ? cleanPreview(`[${type || 'message'}]`) : null;
+  const buttons = (m.buttons ?? []).filter((b) => b && (b.title || b.id));
+
+  return (
+    <>
+      {isAudio && <VoicePlayer messageId={m.id} fetchUrl={fetchUrl} />}
+      {isImage && <InlineImage messageId={m.id} fileName={m.file_name} fetchUrl={fetchUrl} />}
+      {isVideo && <VideoPlayer messageId={m.id} fetchUrl={fetchUrl} />}
+      {isDocument && <DocumentChip messageId={m.id} fileName={m.file_name} fetchUrl={fetchUrl} />}
+      {extra && (
+        extra.href ? (
+          <a href={extra.href} target="_blank" rel="noopener noreferrer"
+            style={{ fontSize: 14, color: '#027eb5', textDecoration: 'underline' }}>{extra.text}</a>
+        ) : (
+          <div style={{ fontSize: 14, color: '#1f2937', fontWeight: 500 }}>{extra.text}</div>
+        )
+      )}
+      {fallback && (
+        <div style={{ fontSize: 13, color: '#6b7280', fontStyle: 'italic', padding: '2px 0' }}>{fallback}</div>
+      )}
+      {body && (
+        <div style={{
+          fontSize: 14.5, color: '#111b21', lineHeight: 1.45, marginTop: isMedia || extra ? 4 : 0,
+          whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+        }}>{renderRichText(body)}</div>
+      )}
+      {buttons.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
+          {buttons.map((b, i) => (
+            <span key={`${b.id ?? ''}-${i}`} style={{
+              fontSize: 12.5, fontWeight: 600, color: WA_MID, background: 'rgba(255,255,255,0.8)',
+              border: '1px solid rgba(18,140,126,0.25)', borderRadius: 14, padding: '3px 10px',
+            }}>{b.title || b.id}</span>
+          ))}
         </div>
       )}
-    </a>
+    </>
   );
 }
 
@@ -408,11 +615,15 @@ function InlineImage({ messageId, fileName, fetchUrl }: {
 
 export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate?: (id: string) => void } = {}) {
   const { session } = useAuth();
+  const myUserId = session?.user?.id ?? null;
 
   // ── State ─────────────────────────────────────────────────────────────────
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [totalConversations, setTotalConversations] = useState(0);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [draft, setDraft] = useState('');
   const [templateName, setTemplateName] = useState('');
   const [templateLanguage, setTemplateLanguage] = useState('en_US');
@@ -423,12 +634,12 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   const [loadError, setLoadError] = useState<string | null>(null);
   const [modeError, setModeError] = useState<string | null>(null);
   const [modeLoading, setModeLoading] = useState(false);
-
-  const [conversationOffset, setConversationOffset] = useState(0);
-  const [hasMoreConversations, setHasMoreConversations] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [showSearch, setShowSearch] = useState(false);
+
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<Conversation[] | null>(null);
+  const [searchTotal, setSearchTotal] = useState(0);
+  const [searching, setSearching] = useState(false);
 
   // Book Appointment
   const [showBookModal, setShowBookModal] = useState(false);
@@ -439,10 +650,24 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   const [apptError, setApptError] = useState<string | null>(null);
   const [apptSent, setApptSent] = useState(false);
 
-  // Media URL cache
-  const [mediaUrlCache, setMediaUrlCache] = useState<Record<string, string>>({});
+  // ── Refs ──────────────────────────────────────────────────────────────────
+  const mediaUrlCacheRef = useRef<Record<string, string>>({});
+  const messagesBoxRef = useRef<HTMLDivElement | null>(null);
+  const messagesContentRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingScrollRef = useRef<PendingScroll | null>(null);
+  const nearBottomRef = useRef(true);
+  const selectedIdRef = useRef<string | null>(null);
+  const messagesRequestRef = useRef(0);
+  const searchRequestRef = useRef(0);
+  const serverOffsetRef = useRef(0);
+  const refreshTimersRef = useRef<Record<string, number>>({});
+  const fetchingConversationRef = useRef<string | null>(null);
 
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const coarsePointer = useMemo(
+    () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches),
+    [],
+  );
 
   // ── Derived ───────────────────────────────────────────────────────────────
 
@@ -451,134 +676,244 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     if (!token) return null;
     return { Authorization: `Bearer ${token}` };
   }, [session?.access_token]);
+  const authHeaderRef = useRef(authHeader);
+  authHeaderRef.current = authHeader;
+  selectedIdRef.current = selectedConversationId;
 
   const selectedConversation = useMemo(() => {
     if (!selectedConversationId) return null;
-    return conversations.find((c) => c.id === selectedConversationId) ?? null;
-  }, [conversations, selectedConversationId]);
+    return conversations.find((c) => c.id === selectedConversationId)
+      ?? searchResults?.find((c) => c.id === selectedConversationId)
+      ?? null;
+  }, [conversations, searchResults, selectedConversationId]);
 
   const isTakenOverByOther = useMemo(() => {
     if (!selectedConversation) return false;
     if (selectedConversation.reply_mode !== 'human') return false;
     if (!selectedConversation.taken_over_by) return false;
-    const myUserId = session?.user?.id;
     return !!myUserId && selectedConversation.taken_over_by !== myUserId;
-  }, [selectedConversation, session?.user?.id]);
+  }, [selectedConversation, myUserId]);
 
   const takeoverLabel = useMemo(() => {
     if (!selectedConversation) return null;
     if (selectedConversation.reply_mode !== 'human') return null;
     if (!selectedConversation.taken_over_by) return null;
-    const myUserId = session?.user?.id;
     if (myUserId && selectedConversation.taken_over_by === myUserId) return 'You';
     return selectedConversation.taken_over_by_name || 'Another admin';
-  }, [selectedConversation, session?.user?.id]);
+  }, [selectedConversation, myUserId]);
 
   const showTemplateComposer = useMemo(() => {
     return (sendError || '').toLowerCase().includes('template');
   }, [sendError]);
 
-  const filteredConversations = useMemo(() => {
-    if (!searchQuery.trim()) return conversations;
-    const q = searchQuery.toLowerCase().trim();
-    return conversations.filter((c) => {
-      const title = (c.candidate_name || c.display_name || c.phone_number || '').toLowerCase();
-      return title.includes(q) || (c.phone_number || '').includes(q);
-    });
-  }, [conversations, searchQuery]);
+  const unreadChats = useMemo(() => conversations.filter((c) => c.unread_count > 0).length, [conversations]);
 
-  const selectedTitle = selectedConversation
-    ? (selectedConversation.candidate_name || selectedConversation.display_name || selectedConversation.phone_number || '')
+  const isSearching = searchQuery.trim().length >= 2;
+  const visibleConversations = isSearching ? (searchResults ?? []) : conversations;
+  const canLoadMore = isSearching
+    ? (searchResults?.length ?? 0) < searchTotal
+    : serverOffsetRef.current < totalConversations;
+
+  const selectedTitle = selectedConversation ? conversationTitle(selectedConversation) : '';
+  const selectedIsInternalId = isInternalWhatsAppId(selectedConversation?.phone_number);
+  const selectedHasName = selectedConversation ? hasContactName(selectedConversation) : false;
+  const selectedSubtitle = selectedConversation
+    ? [
+        selectedIsInternalId
+          ? 'WhatsApp didn’t share this number'
+          : selectedHasName
+            ? formatPhone(selectedConversation.phone_number)
+            : null,
+        takeoverLabel ? `Handled by ${takeoverLabel}` : null,
+        isTakenOverByOther ? '🔒 Locked' : null,
+      ].filter(Boolean).join(' · ')
     : '';
+
+  const messageItems = useMemo(() => {
+    const out: Array<{ type: 'day'; key: string; label: string } | { type: 'msg'; key: string; m: Message }> = [];
+    let lastLabel = '';
+    for (const m of messages) {
+      const label = dayLabel(m.created_at);
+      if (label && label !== lastLabel) {
+        out.push({ type: 'day', key: `day-${m.created_at}`, label });
+        lastLabel = label;
+      }
+      out.push({ type: 'msg', key: m.id, m });
+    }
+    return out;
+  }, [messages]);
 
   // ── API ───────────────────────────────────────────────────────────────────
 
-  async function loadConversations(opts?: { offset?: number; append?: boolean }) {
-    if (!authHeader) return;
-    const off = opts?.offset ?? 0;
-    const isAppend = opts?.append ?? false;
-    if (isAppend) setLoadingMore(true);
+  async function api(path: string, init?: RequestInit) {
+    const header = authHeaderRef.current;
+    if (!header) throw new Error('Not signed in');
+    return fetchJson(`${API_BASE_URL}/whatsapp-inbox${path}`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...header, ...(init?.headers || {}) },
+    });
+  }
+
+  async function loadConversations(opts?: { append?: boolean }) {
+    if (!authHeaderRef.current) return;
+    const append = opts?.append ?? false;
+    const offset = append ? serverOffsetRef.current : 0;
+    if (append) setLoadingMore(true);
     else setLoadingConversations(true);
     setLoadError(null);
     try {
-      const data = await fetchJson(`${API_BASE_URL}/whatsapp-inbox/conversations?limit=50&offset=${off}`, {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json', ...authHeader },
-      });
-      const convs = (data?.conversations ?? []) as Conversation[];
-      const total = (data?.total ?? 0) as number;
-      if (isAppend) setConversations((prev) => [...prev, ...convs]);
-      else setConversations(convs);
-      const newOffset = off + convs.length;
-      setConversationOffset(newOffset);
-      setHasMoreConversations(newOffset < total);
+      const data = await api(`/conversations?limit=50&offset=${offset}`);
+      const list = (data?.conversations ?? []) as Conversation[];
+      serverOffsetRef.current = offset + list.length;
+      setTotalConversations((data?.total ?? 0) as number);
+      setConversations((prev) => (append ? appendConversations(prev, list) : list));
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setLoadError(msg);
-      if (!isAppend) setConversations([]);
+      setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
-      if (isAppend) setLoadingMore(false);
+      if (append) setLoadingMore(false);
       else setLoadingConversations(false);
     }
   }
 
-  async function fetchMediaUrl(messageId: string): Promise<string | null> {
-    if (!authHeader) return null;
-    if (mediaUrlCache[messageId]) return mediaUrlCache[messageId];
+  async function loadMoreSearchResults() {
+    const q = searchQuery.trim();
+    if (q.length < 2) return;
+    setLoadingMore(true);
     try {
-      const data = await fetchJson(`${API_BASE_URL}/whatsapp-inbox/messages/${messageId}/media-url`, {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json', ...authHeader },
-      });
+      const offset = searchResults?.length ?? 0;
+      const data = await api(`/conversations?limit=50&offset=${offset}&search=${encodeURIComponent(q)}`);
+      setSearchResults((prev) => appendConversations(prev ?? [], (data?.conversations ?? []) as Conversation[]));
+      setSearchTotal((data?.total ?? 0) as number);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function fetchMediaUrl(messageId: string): Promise<string | null> {
+    if (!authHeaderRef.current || messageId.startsWith('temp-')) return null;
+    const cached = mediaUrlCacheRef.current[messageId];
+    if (cached) return cached;
+    try {
+      const data = await api(`/messages/${messageId}/media-url`);
       const url = data?.url ?? null;
-      if (url) setMediaUrlCache((prev) => ({ ...prev, [messageId]: url }));
+      if (url) mediaUrlCacheRef.current[messageId] = url;
       return url;
     } catch {
       return null;
     }
   }
 
-  async function loadMessages(conversationId: string) {
-    if (!authHeader) return;
-    setLoadingMessages(true);
+  async function loadMessages(conversationId: string, opts?: { quiet?: boolean }) {
+    if (!authHeaderRef.current) return;
+    const quiet = opts?.quiet ?? false;
+    const seq = ++messagesRequestRef.current;
+    if (!quiet) {
+      setLoadingMessages(true);
+      setMessages([]);
+      setHasOlder(false);
+    }
     setLoadError(null);
     try {
-      const data = await fetchJson(`${API_BASE_URL}/whatsapp-inbox/conversations/${conversationId}/messages`, {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json', ...authHeader },
-      });
-      setMessages((data?.messages ?? []) as Message[]);
+      const data = await api(`/conversations/${conversationId}/messages?limit=100`);
+      if (seq !== messagesRequestRef.current || selectedIdRef.current !== conversationId) return;
+      const list = ((data?.messages ?? []) as any[]).map(toViewMessage);
+      if (quiet) {
+        if (nearBottomRef.current) pendingScrollRef.current = { kind: 'bottom', smooth: true };
+        setMessages((prev) => mergeMessages(prev, list));
+      } else {
+        pendingScrollRef.current = { kind: 'bottom', smooth: false };
+        nearBottomRef.current = true;
+        setMessages(list);
+        setHasOlder(Boolean(data?.hasMore));
+      }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setLoadError(msg);
-      setMessages([]);
+      if (seq !== messagesRequestRef.current) return;
+      setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoadingMessages(false);
+      if (seq === messagesRequestRef.current) setLoadingMessages(false);
     }
   }
 
-  async function markRead(conversationId: string) {
-    if (!authHeader) return;
+  async function loadOlderMessages() {
+    const conversationId = selectedIdRef.current;
+    const oldest = messages.find((m) => !m.id.startsWith('temp-'));
+    if (!conversationId || !oldest || loadingOlder) return;
+    setLoadingOlder(true);
     try {
-      await fetchJson(`${API_BASE_URL}/whatsapp-inbox/conversations/${conversationId}/mark-read`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeader },
-      });
-      await loadConversations();
+      const data = await api(
+        `/conversations/${conversationId}/messages?limit=100&before=${encodeURIComponent(oldest.created_at)}`,
+      );
+      if (selectedIdRef.current !== conversationId) return;
+      const older = ((data?.messages ?? []) as any[]).map(toViewMessage);
+      const box = messagesBoxRef.current;
+      pendingScrollRef.current = box ? { kind: 'keep', fromHeight: box.scrollHeight, fromTop: box.scrollTop } : null;
+      setMessages((prev) => mergeMessages(older, prev));
+      setHasOlder(Boolean(data?.hasMore));
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  function patchConversation(id: string, patch: Partial<Conversation>) {
+    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+    setSearchResults((prev) => (prev ? prev.map((c) => (c.id === id ? { ...c, ...patch } : c)) : prev));
+  }
+
+  async function markRead(conversationId: string) {
+    patchConversation(conversationId, { unread_count: 0 });
+    try {
+      await api(`/conversations/${conversationId}/mark-read`, { method: 'POST' });
     } catch { /* fail-open */ }
   }
 
+  /** Re-fetch one chat (after a new message or change) instead of reloading the whole list. */
+  function scheduleConversationRefresh(conversationId: string) {
+    const timers = refreshTimersRef.current;
+    if (timers[conversationId]) window.clearTimeout(timers[conversationId]);
+    timers[conversationId] = window.setTimeout(async () => {
+      delete timers[conversationId];
+      try {
+        const conv = (await api(`/conversations/${conversationId}`)) as Conversation;
+        setConversations((prev) => upsertConversation(prev, conv));
+        setSearchResults((prev) => (prev ? prev.map((c) => (c.id === conv.id ? conv : c)) : prev));
+        // Staff are looking at this chat right now: new messages are read as they arrive.
+        if (conv.id === selectedIdRef.current && conv.unread_count > 0 && document.visibilityState === 'visible') {
+          markRead(conv.id);
+        }
+      } catch { /* the next event or refresh will catch up */ }
+    }, 400);
+  }
+
+  function appendIncoming(msg: Message) {
+    if (nearBottomRef.current || msg.direction !== 'inbound') {
+      pendingScrollRef.current = { kind: 'bottom', smooth: true };
+    }
+    setMessages((prev) => {
+      if (prev.some((m) => m.id === msg.id)) {
+        return prev.map((m) => (m.id === msg.id ? { ...m, ...msg } : m));
+      }
+      let next = prev;
+      // Our own message coming back from the server: replace the "sending" placeholder.
+      if (msg.direction === 'outbound' && msg.sent_by_user_id && msg.sent_by_user_id === myUserId) {
+        const temp = prev.find((m) => m.id.startsWith('temp-') && m.body === msg.body);
+        if (temp) next = prev.filter((m) => m.id !== temp.id);
+      }
+      return [...next, msg].sort(byTime);
+    });
+  }
+
   async function takeOver(conversationId: string) {
-    if (!authHeader) return;
+    if (!authHeaderRef.current) return;
     setModeError(null);
     setModeLoading(true);
     try {
-      const updated = (await fetchJson(`${API_BASE_URL}/whatsapp-inbox/conversations/${conversationId}/takeover`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeader },
-      })) as Partial<Conversation>;
-      setConversations((prev) => prev.map((c) => (c.id === conversationId ? ({ ...c, ...updated } as Conversation) : c)));
-      await loadConversations();
+      const updated = (await api(`/conversations/${conversationId}/takeover`, { method: 'POST' })) as Partial<Conversation>;
+      patchConversation(conversationId, updated);
+      scheduleConversationRefresh(conversationId);
     } catch (err) {
       setModeError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -587,16 +922,13 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   }
 
   async function returnToAI(conversationId: string) {
-    if (!authHeader) return;
+    if (!authHeaderRef.current) return;
     setModeError(null);
     setModeLoading(true);
     try {
-      const updated = (await fetchJson(`${API_BASE_URL}/whatsapp-inbox/conversations/${conversationId}/return-to-ai`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeader },
-      })) as Partial<Conversation>;
-      setConversations((prev) => prev.map((c) => (c.id === conversationId ? ({ ...c, ...updated } as Conversation) : c)));
-      await loadConversations();
+      const updated = (await api(`/conversations/${conversationId}/return-to-ai`, { method: 'POST' })) as Partial<Conversation>;
+      patchConversation(conversationId, updated);
+      scheduleConversationRefresh(conversationId);
     } catch (err) {
       setModeError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -604,12 +936,23 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     }
   }
 
+  function resetComposerHeight() {
+    const el = composerRef.current;
+    if (el) el.style.height = 'auto';
+  }
+
+  function growComposer(el: HTMLTextAreaElement) {
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+  }
+
   async function sendText(conversationId: string) {
-    if (!authHeader) return;
+    if (!authHeaderRef.current) return;
     const text = draft.trim();
     if (!text) return;
     setSendError(null);
     setDraft('');
+    resetComposerHeight();
     // Optimistic update — show the message immediately
     const tempId = `temp-${Date.now()}`;
     const optimistic: Message = {
@@ -623,16 +966,25 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
       media_id: null,
       mime_type: null,
       file_name: null,
+      sent_by_user_id: myUserId,
     };
+    pendingScrollRef.current = { kind: 'bottom', smooth: true };
     setMessages((prev) => [...prev, optimistic]);
     try {
-      await fetchJson(`${API_BASE_URL}/whatsapp-inbox/conversations/${conversationId}/send-text`, {
+      const res = await api(`/conversations/${conversationId}/send-text`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeader },
         body: JSON.stringify({ text }),
       });
-      // Replace optimistic message with real data from server
-      loadMessages(conversationId);
+      const stored = res?.message ? toViewMessage(res.message) : null;
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.id !== tempId);
+        if (!stored) return prev.map((m) => (m.id === tempId ? { ...m, status: 'sent' } : m));
+        return without.some((m) => m.id === stored.id) ? without : [...without, stored].sort(byTime);
+      });
+      patchConversation(conversationId, {
+        last_message_preview: text, last_message_at: stored?.created_at ?? new Date().toISOString(), unread_count: 0,
+      });
+      setConversations((prev) => sortConversations(prev));
     } catch (err) {
       // Roll back optimistic message on failure
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
@@ -643,30 +995,29 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   }
 
   async function sendTemplate(conversationId: string) {
-    if (!authHeader) return;
+    if (!authHeaderRef.current) return;
     const name = templateName.trim();
     if (!name) { setSendError('Template name is required.'); return; }
     setSendError(null);
     try {
-      await fetchJson(`${API_BASE_URL}/whatsapp-inbox/conversations/${conversationId}/send-template`, {
+      await api(`/conversations/${conversationId}/send-template`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeader },
         body: JSON.stringify({ templateName: name, language: templateLanguage || 'en_US' }),
       });
       setTemplateName('');
+      loadMessages(conversationId, { quiet: true });
     } catch (err) {
       setSendError(err instanceof Error ? err.message : String(err));
     }
   }
 
   async function sendAppointmentMessage(conversationId: string) {
-    if (!authHeader) return;
+    if (!authHeaderRef.current) return;
     const { type, date, time, durationMins, location, notes } = apptForm;
     if (!date || !time) { setApptError('Date and time are required.'); return; }
 
     const candidate = selectedConversation?.candidate_name
       || selectedConversation?.display_name
-      || selectedConversation?.phone_number
       || 'Candidate';
 
     const formattedDate = new Date(`${date}T${time}`).toLocaleDateString('en-GB', {
@@ -688,12 +1039,12 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     setApptSending(true);
     setApptError(null);
     try {
-      await fetchJson(`${API_BASE_URL}/whatsapp-inbox/conversations/${conversationId}/send-text`, {
+      await api(`/conversations/${conversationId}/send-text`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeader },
         body: JSON.stringify({ text: msg }),
       });
       setApptSent(true);
+      loadMessages(conversationId, { quiet: true });
       setTimeout(() => {
         setShowBookModal(false);
         setApptSent(false);
@@ -707,6 +1058,28 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     }
   }
 
+  // ── Opening / closing a chat (phone back button returns to the list) ───────
+
+  function openChat(conversationId: string) {
+    setSendError(null);
+    setModeError(null);
+    setSelectedConversationId(conversationId);
+    const state = window.history.state;
+    if (isNarrowScreen() && !(state && state.waChat)) {
+      window.history.pushState({ ...(state || {}), waChat: true }, '');
+    }
+  }
+
+  function closeChat() {
+    const state = window.history.state;
+    if (state && state.waChat) window.history.back();
+    else setSelectedConversationId(null);
+  }
+
+  // Effects and listeners call the latest versions of these functions.
+  const latest = useRef({ loadConversations, loadMessages, appendIncoming, scheduleConversationRefresh, markRead, openChat });
+  latest.current = { loadConversations, loadMessages, appendIncoming, scheduleConversationRefresh, markRead, openChat };
+
   // ── Effects ────────────────────────────────────────────────────────────────
 
   // Opened from a phone alert (/staff/whatsapp?c=<conversationId>): go straight to that chat.
@@ -714,65 +1087,175 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     const params = new URLSearchParams(window.location.search);
     const target = params.get('c');
     if (!target) return;
-    setSelectedConversationId(target);
     params.delete('c');
     const rest = params.toString();
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+    latest.current.openChat(target);
   }, []);
 
+  // Phone back button / gesture closes the open chat instead of leaving the inbox.
   useEffect(() => {
-    loadConversations({ offset: 0 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const onPop = () => {
+      const state = window.history.state;
+      if (!(state && state.waChat)) setSelectedConversationId(null);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // A tapped alert while the app is already open switches chats without reloading.
+  useEffect(() => {
+    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
+    if (!sw) return;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (data?.type === 'open-chat' && typeof data.conversationId === 'string') {
+        latest.current.openChat(data.conversationId);
+      }
+    };
+    sw.addEventListener('message', onMessage);
+    return () => sw.removeEventListener('message', onMessage);
+  }, []);
+
+  // On phones an open chat fills the screen (the portal header hides; see index.css).
+  useEffect(() => {
+    document.body.classList.toggle('wa-chat-open', Boolean(selectedConversationId));
+  }, [selectedConversationId]);
+  useEffect(() => () => document.body.classList.remove('wa-chat-open'), []);
+
+  useEffect(() => {
+    latest.current.loadConversations();
   }, [authHeader]);
 
   useEffect(() => {
     if (selectedConversationId) {
-      loadMessages(selectedConversationId);
-      markRead(selectedConversationId);
+      latest.current.loadMessages(selectedConversationId);
+      latest.current.markRead(selectedConversationId);
     } else {
+      messagesRequestRef.current++;
       setMessages([]);
+      setHasOlder(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedConversationId]);
 
+  // Chat opened from an alert or search that isn't in the loaded list yet: fetch it.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, selectedConversationId]);
+    const id = selectedConversationId;
+    if (!id || selectedConversation || !authHeader || fetchingConversationRef.current === id) return;
+    fetchingConversationRef.current = id;
+    api(`/conversations/${id}`)
+      .then((conv: Conversation) => setConversations((prev) => upsertConversation(prev, conv)))
+      .catch(() => setLoadError('Could not open this chat.'))
+      .finally(() => { if (fetchingConversationRef.current === id) fetchingConversationRef.current = null; });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedConversationId, selectedConversation, authHeader]);
 
+  // Search every chat on the server (debounced), not just the ones on screen.
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      searchRequestRef.current++;
+      setSearchResults(null);
+      setSearching(false);
+      return;
+    }
+    const seq = ++searchRequestRef.current;
+    setSearching(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await api(`/conversations?limit=50&offset=0&search=${encodeURIComponent(q)}`);
+        if (seq !== searchRequestRef.current) return;
+        setSearchResults((data?.conversations ?? []) as Conversation[]);
+        setSearchTotal((data?.total ?? 0) as number);
+      } catch (err) {
+        if (seq === searchRequestRef.current) setLoadError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (seq === searchRequestRef.current) setSearching(false);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery, authHeader]);
+
+  // Scroll handling: jump to the newest message on open, keep position when older ones load.
+  useLayoutEffect(() => {
+    const box = messagesBoxRef.current;
+    const pending = pendingScrollRef.current;
+    if (!box || !pending) return;
+    pendingScrollRef.current = null;
+    if (pending.kind === 'bottom') {
+      // Smooth only for a short hop; from far up in the history, jump straight down.
+      const distance = box.scrollHeight - box.clientHeight - box.scrollTop;
+      if (pending.smooth && distance < box.clientHeight * 2) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+      else box.scrollTop = box.scrollHeight;
+    } else {
+      box.scrollTop = pending.fromTop + (box.scrollHeight - pending.fromHeight);
+    }
+  }, [messages]);
+
+  // Photos and voice notes load after the text: stay pinned to the bottom while they do.
+  useEffect(() => {
+    const box = messagesBoxRef.current;
+    const content = messagesContentRef.current;
+    if (!box || !content || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (nearBottomRef.current) box.scrollTop = box.scrollHeight;
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [selectedConversationId, Boolean(selectedConversation)]);
+
+  // Number on the app icon (installed app), like WhatsApp: chats with unread messages.
+  useEffect(() => {
+    const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    try {
+      if (unreadChats > 0) nav.setAppBadge?.(unreadChats)?.catch?.(() => {});
+      else nav.clearAppBadge?.()?.catch?.(() => {});
+    } catch { /* not supported */ }
+  }, [unreadChats]);
+
+  // Coming back to the app (phone unlocked, tab re-opened): catch up on anything missed.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      latest.current.loadConversations();
+      const id = selectedIdRef.current;
+      if (id) latest.current.loadMessages(id, { quiet: true });
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+
+  // Live updates: patch the open chat and the one changed row, never reload everything.
   useEffect(() => {
     if (!authHeader) return;
-    let refreshTimer: number | undefined;
-    const scheduleRefresh = (convId?: string) => {
-      if (refreshTimer) window.clearTimeout(refreshTimer);
-      refreshTimer = window.setTimeout(() => {
-        loadConversations();
-        if (convId && selectedConversationId && convId === selectedConversationId) {
-          loadMessages(selectedConversationId);
-        }
-      }, 250);
-    };
+    const timers = refreshTimersRef.current;
     const channel = supabase
       .channel('whatsapp-inbox-realtime')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'whatsapp_messages' }, (payload) => {
-        const newMsg = payload.new as any;
-        if (newMsg?.direction === 'inbound') playNotificationBeep();
-        scheduleRefresh(String(newMsg?.conversation_id || ''));
+        const row = payload.new as any;
+        if (!row?.conversation_id) return;
+        if (row.direction === 'inbound') playNotificationBeep();
+        if (String(row.conversation_id) === selectedIdRef.current) latest.current.appendIncoming(toViewMessage(row));
+        latest.current.scheduleConversationRefresh(String(row.conversation_id));
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'whatsapp_messages' }, (payload) => {
-        scheduleRefresh(String((payload.new as any)?.conversation_id || ''));
+        const row = payload.new as any;
+        if (!row?.id || String(row.conversation_id) !== selectedIdRef.current) return;
+        setMessages((prev) => prev.map((m) => (m.id === String(row.id) ? { ...m, status: row.status ?? m.status } : m)));
       })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'whatsapp_conversations' }, () => {
-        scheduleRefresh();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'whatsapp_conversations' }, (payload) => {
+        const row = payload.new as any;
+        if (row?.id) latest.current.scheduleConversationRefresh(String(row.id));
       })
       .subscribe((status) => {
         console.log('[WhatsAppInbox] Realtime:', status);
       });
     return () => {
-      if (refreshTimer) window.clearTimeout(refreshTimer);
+      for (const id of Object.keys(timers)) window.clearTimeout(timers[id]);
       supabase.removeChannel(channel);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedConversationId, authHeader]);
+  }, [authHeader]);
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -780,84 +1263,58 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     <>
       {/* ── Two-panel WhatsApp-style container ──────────────────────────── */}
       <div
-        style={{
-          display: 'flex', height: '100%', minHeight: 0,
-          borderRadius: 12, overflow: 'hidden',
-          border: '1px solid rgba(0,0,0,0.08)',
-          boxShadow: '0 4px 24px rgba(0,0,0,0.1)',
-          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        }}
+        className="flex h-full min-h-0 overflow-hidden bg-white sm:rounded-xl sm:border sm:border-black/10 sm:shadow-[0_4px_24px_rgba(0,0,0,0.1)]"
+        style={{ fontFamily: FONT_STACK }}
       >
         {/* ── LEFT PANEL — conversation list ─────────────────────────────── */}
         <div
-          className={`flex-col bg-white border-r border-gray-100 ${selectedConversationId ? 'hidden sm:flex' : 'flex w-full sm:w-auto'}`}
-          style={{ width: 360, flexShrink: 0 }}
+          className={`flex-col min-h-0 shrink-0 bg-white border-r border-gray-100 w-full sm:w-[340px] lg:w-[360px] ${selectedConversationId ? 'hidden sm:flex' : 'flex'}`}
         >
           {/* Header */}
           <div style={{
-            padding: '14px 16px', flexShrink: 0,
+            padding: '12px 14px', flexShrink: 0,
             background: `linear-gradient(135deg, ${WA_DARK}, ${WA_MID})`,
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{
-                width: 38, height: 38, borderRadius: '50%',
-                background: 'rgba(255,255,255,0.2)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20,
-              }}>💬</div>
-              <div>
-                <div style={{ color: '#fff', fontWeight: 700, fontSize: 15, lineHeight: 1.2 }}>WhatsApp Inbox</div>
-                {loadingConversations && (
-                  <div style={{ color: 'rgba(255,255,255,0.65)', fontSize: 11 }}>Updating…</div>
-                )}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ color: '#fff', fontWeight: 700, fontSize: 16, lineHeight: 1.2 }}>WhatsApp Inbox</div>
+              <div style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11.5, marginTop: 1 }}>
+                {loadingConversations
+                  ? 'Updating…'
+                  : unreadChats > 0
+                    ? `${unreadChats} chat${unreadChats === 1 ? '' : 's'} waiting for a reply`
+                    : 'All caught up'}
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <StaffAlertsButton accessToken={session?.access_token} />
-            <button
-              onClick={() => { setShowSearch((v) => !v); setSearchQuery(''); }}
-              style={{
-                width: 34, height: 34, borderRadius: 8,
-                background: showSearch ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.15)',
-                border: 'none', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-              }}
-              aria-label="Search"
-            >
-              <Search size={16} color="#fff" />
-            </button>
-            </div>
           </div>
 
-          {/* Search bar */}
-          {showSearch && (
-            <div style={{ padding: '8px 12px', background: '#f0f2f5', borderBottom: '1px solid #e5e7eb', flexShrink: 0 }}>
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <Search size={14} color="#9ca3af" style={{ position: 'absolute', left: 10, pointerEvents: 'none' }} />
-                <input
-                  autoFocus
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search by name or number"
-                  style={{
-                    width: '100%', padding: '8px 32px 8px 32px',
-                    borderRadius: 20, border: 'none', background: '#fff',
-                    fontSize: 13, outline: 'none', boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
-                    boxSizing: 'border-box',
-                  }}
-                />
-                {searchQuery && (
-                  <button
-                    onClick={() => setSearchQuery('')}
-                    style={{ position: 'absolute', right: 8, background: 'none', border: 'none', cursor: 'pointer', padding: 2 }}
-                    aria-label="Clear search"
-                  >
-                    <X size={13} color="#9ca3af" />
-                  </button>
-                )}
-              </div>
+          {/* Search bar (searches every chat, not only the ones loaded) */}
+          <div style={{ padding: '8px 10px', background: '#fff', borderBottom: '1px solid #f0f2f5', flexShrink: 0 }}>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <Search size={15} color="#8696a0" style={{ position: 'absolute', left: 12, pointerEvents: 'none' }} />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search name or number"
+                inputMode="search"
+                style={{
+                  width: '100%', padding: '9px 34px 9px 36px',
+                  borderRadius: 10, border: 'none', background: '#f0f2f5',
+                  fontSize: 16, outline: 'none', boxSizing: 'border-box',
+                }}
+              />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery('')}
+                  style={{ position: 'absolute', right: 8, background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}
+                  aria-label="Clear search"
+                >
+                  <X size={15} color="#8696a0" />
+                </button>
+              )}
             </div>
-          )}
+          </div>
 
           {loadError && (
             <div style={{ padding: '8px 14px', fontSize: 12, color: '#dc2626', background: '#fef2f2', flexShrink: 0 }}>
@@ -865,50 +1322,26 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
             </div>
           )}
 
-          {/* Agent APK banner */}
-          {AGENT_APK_URL && (
-            <div style={{
-              margin: '8px 10px', borderRadius: 12, flexShrink: 0,
-              background: `linear-gradient(135deg, ${WA_DARK}, ${WA_MID})`,
-              padding: '9px 13px', display: 'flex', alignItems: 'center', gap: 10,
-            }}>
-              <Smartphone size={17} color="#fff" style={{ flexShrink: 0 }} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#fff', lineHeight: 1.2 }}>Falisha Agent App</div>
-                <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.7)' }}>Android — manage on mobile</div>
-              </div>
-              <a
-                href={AGENT_APK_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  fontSize: 11, fontWeight: 700, color: WA_DARK, background: '#fff',
-                  borderRadius: 8, padding: '5px 10px', textDecoration: 'none',
-                  display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0,
-                }}
-              >
-                <Download size={11} /> APK
-              </a>
-            </div>
-          )}
-
           {/* Conversation rows */}
-          <div style={{ flex: 1, overflowY: 'auto' }}>
-            {filteredConversations.length === 0 && !loadingConversations && (
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+            {visibleConversations.length === 0 && (
               <div style={{ padding: 24, textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>
-                {searchQuery ? 'No conversations match your search.' : 'No conversations yet.'}
+                {isSearching
+                  ? (searching ? 'Searching…' : 'No chats match your search.')
+                  : (loadingConversations ? 'Loading chats…' : 'No conversations yet.')}
               </div>
             )}
-            {filteredConversations.map((c) => {
-              const title = c.candidate_name || c.display_name || c.phone_number || '';
+            {visibleConversations.map((c) => {
+              const title = conversationTitle(c);
               const isSelected = c.id === selectedConversationId;
+              const unread = c.unread_count > 0;
               return (
                 <button
                   key={c.id}
-                  onClick={() => setSelectedConversationId(c.id)}
+                  onClick={() => openChat(c.id)}
                   style={{
                     width: '100%', textAlign: 'left', border: 'none', cursor: 'pointer',
-                    padding: '11px 16px',
+                    padding: '10px 14px',
                     background: isSelected ? '#f0f2f5' : 'transparent',
                     borderBottom: '1px solid #f0f2f5',
                     display: 'flex', alignItems: 'center', gap: 12,
@@ -917,31 +1350,31 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                   onMouseEnter={(e) => { if (!isSelected) (e.currentTarget as HTMLButtonElement).style.background = '#f7f8fa'; }}
                   onMouseLeave={(e) => { if (!isSelected) (e.currentTarget as HTMLButtonElement).style.background = 'transparent'; }}
                 >
-                  <WaAvatar name={title} size={46} />
+                  <WaAvatar name={title} unknown={!hasContactName(c)} size={48} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 }}>
                       <span style={{
-                        fontWeight: 600, fontSize: 14, color: '#111827',
+                        fontWeight: unread ? 700 : 600, fontSize: 15, color: '#111b21',
                         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1,
                       }}>{title}</span>
                       <span style={{
-                        fontSize: 11, flexShrink: 0,
-                        color: c.unread_count > 0 ? WA_MID : '#9ca3af',
-                      }}>{formatListTime(c.last_message_at)}</span>
+                        fontSize: 11.5, flexShrink: 0, fontWeight: unread ? 600 : 400,
+                        color: unread ? '#1fa855' : '#8696a0',
+                      }}>{listTimeLabel(c.last_message_at)}</span>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 2 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 3 }}>
                       <span style={{
-                        fontSize: 12, color: '#6b7280',
+                        fontSize: 13, color: unread ? '#3b4a54' : '#667781',
                         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1,
-                      }}>{c.last_message_preview || ''}</span>
+                      }}>{cleanPreview(c.last_message_preview)}</span>
                       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexShrink: 0 }}>
-                        {c.unread_count > 0 && (
+                        {unread && (
                           <span style={{
-                            minWidth: 18, height: 18, borderRadius: 9,
+                            minWidth: 20, height: 20, borderRadius: 10,
                             background: WA_LIGHT, color: '#fff',
                             fontSize: 11, fontWeight: 700,
-                            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 5px',
-                          }}>{c.unread_count}</span>
+                            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 6px',
+                          }}>{unreadBadge(c.unread_count)}</span>
                         )}
                         <span style={{
                           fontSize: 10, padding: '2px 6px', borderRadius: 8, fontWeight: 600,
@@ -956,17 +1389,17 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                 </button>
               );
             })}
-            {hasMoreConversations && !searchQuery && (
+            {canLoadMore && visibleConversations.length > 0 && (
               <button
-                onClick={() => loadConversations({ offset: conversationOffset, append: true })}
+                onClick={() => (isSearching ? loadMoreSearchResults() : loadConversations({ append: true }))}
                 disabled={loadingMore}
                 style={{
-                  width: '100%', padding: 12, border: 'none', cursor: 'pointer',
+                  width: '100%', padding: 14, border: 'none', cursor: 'pointer',
                   background: 'transparent', color: WA_MID, fontSize: 13, fontWeight: 600,
                   opacity: loadingMore ? 0.5 : 1,
                 }}
               >
-                {loadingMore ? 'Loading…' : 'Load more conversations'}
+                {loadingMore ? 'Loading…' : 'Load more chats'}
               </button>
             )}
           </div>
@@ -974,38 +1407,41 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
 
         {/* ── RIGHT PANEL — chat view or empty state ──────────────────────── */}
         <div
-          className={`flex-col min-w-0 ${!selectedConversationId ? 'hidden sm:flex' : 'flex'}`}
-          style={{ flex: 1, background: WA_CHAT_BG, minWidth: 0 }}
+          className={`flex-col min-w-0 min-h-0 flex-1 ${!selectedConversationId ? 'hidden sm:flex' : 'flex'}`}
+          style={{ background: WA_CHAT_BG }}
         >
           {selectedConversation ? (
             <>
               {/* Chat header */}
-              <div style={{
-                padding: '10px 16px', flexShrink: 0,
+              <div className="wa-chat-header" style={{
+                padding: '9px 12px', flexShrink: 0,
                 background: `linear-gradient(135deg, ${WA_DARK}, ${WA_MID})`,
-                display: 'flex', alignItems: 'center', gap: 12,
+                display: 'flex', alignItems: 'center', gap: 10,
               }}>
                 <button
                   className="flex sm:hidden"
-                  onClick={() => setSelectedConversationId(null)}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, flexShrink: 0 }}
-                  aria-label="Back"
+                  onClick={closeChat}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, marginLeft: -4, flexShrink: 0 }}
+                  aria-label="Back to chats"
                 >
-                  <ArrowLeft size={20} color="#fff" />
+                  <ArrowLeft size={22} color="#fff" />
                 </button>
 
-                <WaAvatar name={selectedTitle} size={40} />
+                <WaAvatar name={selectedTitle} unknown={!selectedHasName} size={40} />
 
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{
-                    color: '#fff', fontWeight: 700, fontSize: 15, lineHeight: 1.2,
+                    color: '#fff', fontWeight: 700, fontSize: 15.5, lineHeight: 1.2,
                     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                   }}>{selectedTitle}</div>
-                  <div style={{ color: 'rgba(255,255,255,0.72)', fontSize: 11, marginTop: 1 }}>
-                    {selectedConversation.phone_number}
-                    {selectedConversation.reply_mode === 'human' && takeoverLabel && ` · Taken: ${takeoverLabel}`}
-                    {isTakenOverByOther && ' 🔒 Locked'}
-                  </div>
+                  {selectedSubtitle && (
+                    <div style={{
+                      color: 'rgba(255,255,255,0.75)', fontSize: 11.5, marginTop: 1,
+                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                    }}>
+                      {selectedSubtitle}
+                    </div>
+                  )}
                 </div>
 
                 <span style={{
@@ -1016,27 +1452,28 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                 </span>
 
                 <button
-                  title={selectedConversation.phone_number ? `Call ${selectedConversation.phone_number}` : 'No number'}
-                  disabled={!selectedConversation.phone_number}
+                  title={selectedIsInternalId ? 'No phone number to call' : `Call ${formatPhone(selectedConversation.phone_number)}`}
+                  disabled={selectedIsInternalId || !selectedConversation.phone_number}
                   onClick={() => {
-                    const tel = (selectedConversation.phone_number || '').replace(/[^\d+]/g, '');
-                    if (tel) window.location.href = `tel:${tel}`;
+                    const digits = (selectedConversation.phone_number || '').replace(/\D/g, '');
+                    if (digits && !selectedIsInternalId) window.location.href = `tel:+${digits}`;
                   }}
                   style={{
-                    width: 34, height: 34, borderRadius: 8,
+                    width: 36, height: 36, borderRadius: 10,
                     background: 'rgba(255,255,255,0.15)', border: 'none',
-                    cursor: selectedConversation.phone_number ? 'pointer' : 'default',
+                    cursor: selectedIsInternalId ? 'default' : 'pointer',
                     display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-                    opacity: selectedConversation.phone_number ? 1 : 0.4,
+                    opacity: selectedIsInternalId ? 0.4 : 1,
                   }}
+                  aria-label="Call"
                 >
-                  <Phone size={16} color="#fff" />
+                  <Phone size={17} color="#fff" />
                 </button>
               </div>
 
               {/* Quick actions bar */}
               <div style={{
-                display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px',
+                display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px',
                 background: '#f0fdf4', borderBottom: '1px solid #d1fae5',
                 flexShrink: 0, flexWrap: 'wrap',
               }}>
@@ -1094,103 +1531,86 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
               </div>
 
               {/* Messages */}
-              <div style={{
-                flex: 1, overflowY: 'auto', padding: '12px 4%',
-                display: 'flex', flexDirection: 'column', gap: 2,
-                background: WA_CHAT_BG,
-              }}>
-                {loadingMessages ? (
-                  <div style={{ textAlign: 'center', padding: 24, color: '#9ca3af', fontSize: 13 }}>Loading messages…</div>
-                ) : messages.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: 24, color: '#9ca3af', fontSize: 13 }}>No messages yet.</div>
-                ) : (
-                  messages.map((m) => {
-                    const isInbound = m.direction === 'inbound';
-                    const isDocument = m.message_type === 'document';
-                    const isImage = m.message_type === 'image' || m.message_type === 'sticker';
-                    const isAudio = m.message_type === 'audio';
-                    const isVideo = m.message_type === 'video';
-                    const isInteractive = m.message_type === 'interactive';
-                    const isMedia = isDocument || isImage || isAudio || isVideo;
-                    const isPlaceholderBody = /^\[.*\]$/.test((m.body || '').trim());
-                    const realBody = !isPlaceholderBody && m.body ? m.body : null;
-                    const showTicks = !isInbound && m.direction !== 'ai';
-                    const tickColor = m.status === 'read' ? WA_MID : '#9ca3af';
-
-                    return (
-                      <div key={m.id} style={{
-                        display: 'flex',
-                        justifyContent: isInbound ? 'flex-start' : 'flex-end',
-                        marginBottom: 2,
-                      }}>
-                        <div style={{
-                          maxWidth: '74%',
-                          background: isInbound ? '#fff' : WA_OUT_BG,
-                          borderRadius: isInbound ? '2px 12px 12px 12px' : '12px 2px 12px 12px',
-                          padding: '6px 10px 4px',
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
+              <div
+                ref={messagesBoxRef}
+                onScroll={(e) => {
+                  const box = e.currentTarget;
+                  nearBottomRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+                }}
+                style={{
+                  flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch',
+                  padding: '6px 3%', background: WA_CHAT_BG, overscrollBehavior: 'contain',
+                }}
+              >
+                <div ref={messagesContentRef} style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingBottom: 6 }}>
+                  {hasOlder && !loadingMessages && (
+                    <div style={{ display: 'flex', justifyContent: 'center', margin: '6px 0' }}>
+                      <button
+                        onClick={loadOlderMessages}
+                        disabled={loadingOlder}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: 6,
+                          background: '#fff', border: 'none', borderRadius: 16, cursor: 'pointer',
+                          padding: '6px 14px', fontSize: 12.5, fontWeight: 600, color: WA_MID,
+                          boxShadow: '0 1px 2px rgba(0,0,0,0.12)', opacity: loadingOlder ? 0.6 : 1,
+                        }}
+                      >
+                        <ChevronUp size={14} /> {loadingOlder ? 'Loading…' : 'Load older messages'}
+                      </button>
+                    </div>
+                  )}
+                  {loadingMessages ? (
+                    <div style={{ textAlign: 'center', padding: 24, color: '#667781', fontSize: 13 }}>Loading messages…</div>
+                  ) : messages.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: 24, color: '#667781', fontSize: 13 }}>No messages yet.</div>
+                  ) : (
+                    messageItems.map((item) => {
+                      if (item.type === 'day') return <DayDivider key={item.key} label={item.label} />;
+                      const m = item.m;
+                      const isInbound = m.direction === 'inbound';
+                      const failed = m.status === 'failed';
+                      const label = m.direction === 'ai'
+                        ? '🤖 AI reply'
+                        : !isInbound && !m.sent_by_user_id
+                          ? '⚡ Automatic reply'
+                          : null;
+                      return (
+                        <div key={item.key} style={{
+                          display: 'flex',
+                          justifyContent: isInbound ? 'flex-start' : 'flex-end',
+                          marginBottom: 2,
                         }}>
-                          {isAudio && (
-                            <VoicePlayer messageId={m.id} fetchUrl={fetchMediaUrl} />
-                          )}
-                          {isImage && (
-                            <InlineImage messageId={m.id} fileName={m.file_name} fetchUrl={fetchMediaUrl} />
-                          )}
-                          {isDocument && (
-                            <div style={{
-                              display: 'flex', alignItems: 'center', gap: 8,
-                              background: 'rgba(0,0,0,0.06)', borderRadius: 8,
-                              padding: '7px 10px', marginBottom: realBody ? 4 : 0,
-                            }}>
-                              <FileText size={18} color={WA_MID} style={{ flexShrink: 0 }} />
-                              <span style={{
-                                fontSize: 12, flex: 1, color: '#374151', fontWeight: 500,
-                                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                              }}>{m.file_name || 'Document'}</span>
-                              <button
-                                onClick={async () => {
-                                  const url = await fetchMediaUrl(m.id);
-                                  if (url) window.open(url, '_blank');
-                                  else alert('File not yet available in storage.');
-                                }}
-                                style={{ background: 'none', border: 'none', cursor: 'pointer', flexShrink: 0, padding: 2 }}
-                                aria-label="Download document"
-                              >
-                                <Download size={14} color={WA_MID} />
-                              </button>
+                          <div style={{
+                            maxWidth: 'min(80%, 560px)', minWidth: 72,
+                            background: isInbound ? '#fff' : failed ? '#fde8e8' : WA_OUT_BG,
+                            borderRadius: isInbound ? '2px 10px 10px 10px' : '10px 2px 10px 10px',
+                            padding: '6px 9px 4px',
+                            boxShadow: '0 1px 1px rgba(0,0,0,0.13)',
+                          }}>
+                            {label && (
+                              <div style={{
+                                fontSize: 11, fontWeight: 700, marginBottom: 2,
+                                color: m.direction === 'ai' ? '#1d4ed8' : '#6b7280',
+                              }}>{label}</div>
+                            )}
+                            <MessageContent m={m} fetchUrl={fetchMediaUrl} />
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4, marginTop: 2 }}>
+                              {failed && <span style={{ fontSize: 10.5, color: '#dc2626', fontWeight: 600 }}>Not delivered</span>}
+                              <span style={{ fontSize: 10.5, color: '#667781' }}>{formatBubbleTime(m.created_at)}</span>
+                              {!isInbound && <MessageTicks status={m.status} />}
                             </div>
-                          )}
-                          {isVideo && (
-                            <div style={{ fontSize: 12, color: '#6b7280', fontStyle: 'italic', padding: '2px 0' }}>🎥 Video</div>
-                          )}
-                          {isInteractive && (
-                            <div style={{ fontSize: 12, color: '#6b7280', fontStyle: 'italic', padding: '2px 0' }}>📋 Interactive response</div>
-                          )}
-                          {!isMedia && !isInteractive && !realBody && (
-                            <div style={{ fontSize: 12, color: '#6b7280', fontStyle: 'italic', padding: '2px 0' }}>[{m.message_type || 'message'}]</div>
-                          )}
-                          {realBody && (
-                            <div style={{
-                              fontSize: 13.5, color: '#1f2937', lineHeight: 1.5,
-                              whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                            }}>{realBody}</div>
-                          )}
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 3, marginTop: 2 }}>
-                            <span style={{ fontSize: 10, color: '#9ca3af' }}>{formatBubbleTime(m.created_at)}</span>
-                            {showTicks && <CheckCheck size={13} color={tickColor} />}
                           </div>
                         </div>
-                      </div>
-                    );
-                  })
-                )}
-                <div ref={messagesEndRef} />
+                      );
+                    })
+                  )}
+                </div>
               </div>
 
               {/* Composer */}
               <div style={{
-                padding: '8px 12px', background: '#f0f2f5',
-                borderTop: '1px solid #e5e7eb', flexShrink: 0,
+                padding: '6px 10px', paddingBottom: 'calc(6px + env(safe-area-inset-bottom))',
+                background: '#f0f2f5', borderTop: '1px solid #e5e7eb', flexShrink: 0,
               }}>
                 {sendError && (
                   <div style={{
@@ -1201,33 +1621,16 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                   </div>
                 )}
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <button
-                    disabled title="Emoji (coming soon)"
-                    style={{
-                      width: 36, height: 36, borderRadius: '50%',
-                      background: 'transparent', border: 'none', cursor: 'not-allowed',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    }}
-                  >
-                    <Smile size={22} color="#9ca3af" />
-                  </button>
-                  <button
-                    disabled title="Attach file (coming soon)"
-                    style={{
-                      width: 36, height: 36, borderRadius: '50%',
-                      background: 'transparent', border: 'none', cursor: 'not-allowed',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    }}
-                  >
-                    <Paperclip size={22} color="#9ca3af" />
-                  </button>
-
-                  <input
+                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+                  <textarea
+                    ref={composerRef}
+                    rows={1}
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => { setDraft(e.target.value); growComposer(e.target); }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
+                      // Desktop: Enter sends, Shift+Enter adds a line. Phones: Enter adds a line
+                      // and the green button sends, like WhatsApp.
+                      if (e.key === 'Enter' && !e.shiftKey && !coarsePointer) {
                         e.preventDefault();
                         sendText(selectedConversation.id);
                       }
@@ -1235,20 +1638,21 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                     disabled={isTakenOverByOther}
                     placeholder={isTakenOverByOther ? 'Locked by another admin…' : 'Type a message'}
                     style={{
-                      flex: 1, minWidth: 0,
-                      padding: '9px 16px', borderRadius: 24,
+                      flex: 1, minWidth: 0, resize: 'none',
+                      padding: '10px 16px', borderRadius: 22,
                       border: 'none', background: '#fff',
-                      fontSize: 14, outline: 'none',
-                      boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
+                      fontSize: 16, lineHeight: '22px', maxHeight: 132, overflowY: 'auto',
+                      outline: 'none', fontFamily: 'inherit',
+                      boxShadow: '0 1px 2px rgba(0,0,0,0.08)',
                     }}
                   />
 
                   <button
-                    onClick={() => sendText(selectedConversation.id)}
+                    onClick={() => { sendText(selectedConversation.id); composerRef.current?.focus(); }}
                     disabled={isTakenOverByOther || !draft.trim()}
                     style={{
                       width: 44, height: 44, borderRadius: '50%',
-                      background: draft.trim() && !isTakenOverByOther ? WA_LIGHT : '#d1d5db',
+                      background: draft.trim() && !isTakenOverByOther ? WA_LIGHT : '#c4cdd3',
                       border: 'none',
                       cursor: draft.trim() && !isTakenOverByOther ? 'pointer' : 'default',
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -1256,7 +1660,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                     }}
                     aria-label="Send message"
                   >
-                    <Send size={18} color="#fff" />
+                    <Send size={19} color="#fff" />
                   </button>
                 </div>
 
@@ -1269,7 +1673,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                       placeholder="Template name (approved)"
                       style={{
                         flex: 1, minWidth: 150, padding: '7px 12px', borderRadius: 8,
-                        border: '1px solid #e5e7eb', fontSize: 13, outline: 'none',
+                        border: '1px solid #e5e7eb', fontSize: 16, outline: 'none',
                       }}
                     />
                     <input
@@ -1278,7 +1682,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                       placeholder="en_US"
                       style={{
                         width: 90, padding: '7px 10px', borderRadius: 8,
-                        border: '1px solid #e5e7eb', fontSize: 13, outline: 'none',
+                        border: '1px solid #e5e7eb', fontSize: 16, outline: 'none',
                       }}
                     />
                     <button
@@ -1295,6 +1699,21 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                 )}
               </div>
             </>
+          ) : selectedConversationId ? (
+            /* Chat chosen (e.g. from an alert) but still loading */
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+              <div className="wa-chat-header flex sm:hidden" style={{
+                padding: '9px 12px', background: `linear-gradient(135deg, ${WA_DARK}, ${WA_MID})`,
+                alignItems: 'center', gap: 10,
+              }}>
+                <button onClick={closeChat} style={{ background: 'none', border: 'none', padding: 6 }} aria-label="Back to chats">
+                  <ArrowLeft size={22} color="#fff" />
+                </button>
+              </div>
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#667781', fontSize: 13 }}>
+                Opening chat…
+              </div>
+            </div>
           ) : (
             /* Desktop empty state */
             <div style={{

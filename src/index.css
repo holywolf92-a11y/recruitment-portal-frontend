@@ -1766,3 +1766,35 @@
   white-space: nowrap;
 }
 
+
+
+/* ── WhatsApp inbox pinned to the screen (phones + installed app) ─────────────
+   On the inbox page the portal is exactly one screen tall: only the chat list and the
+   messages scroll, so the chat header and the typing box always stay in view. */
+.portal-topbar {
+  padding-top: env(safe-area-inset-top);
+}
+
+.portal-fixed .admin-sidebar.is-desktop {
+  position: relative;
+  align-self: stretch;
+  height: 100%;
+}
+
+.portal-fixed .admin-sidebar.is-desktop .admin-sidebar-panel {
+  height: 100%;
+}
+
+/* A phone showing an open chat: the chat takes the whole screen, like WhatsApp. */
+@media (max-width: 639px) {
+  body.wa-chat-open .portal-topbar {
+    display: none;
+  }
+}
+
+/* Full-screen chat on a phone: keep the chat header clear of the iPhone notch. */
+@media (max-width: 639px) {
+  body.wa-chat-open .wa-chat-header {
+    padding-top: max(9px, env(safe-area-inset-top)) !important;
+  }
+}

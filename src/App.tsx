@@ -168,6 +168,12 @@ const DEFAULT_OPEN_SECTIONS: Record<string, boolean> = {
 
 const NAVIGATION_DRAWER_BREAKPOINT = 900;
 
+// The installed app's icon opens "/?source=pwa" (manifest start_url). Read it once at load,
+// before the portal redirect rewrites the URL: staff who open the app go straight to the
+// WhatsApp inbox, like opening WhatsApp.
+const LAUNCHED_FROM_APP_ICON =
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('source') === 'pwa';
+
 const SECTION_BY_TAB = NAV_SECTIONS.reduce<Record<string, string>>((map, section) => {
   section.items.forEach((item) => {
     map[item.tab] = section.id;
@@ -215,6 +221,7 @@ const AppContent = () => {
   };
   const isInternalPortal = user.role === 'admin' || user.role === 'worker';
   const defaultInternalTab = user.role === 'worker' ? 'employee-dashboard' : 'dashboard';
+  const homeTab = LAUNCHED_FROM_APP_ICON && isInternalPortal ? 'whatsapp-inbox' : defaultInternalTab;
   const portalBasePath = user.role === 'admin' ? '/admin' : '/management';
 
   const [activeTab, setActiveTab] = useState(defaultInternalTab);
@@ -307,7 +314,7 @@ const AppContent = () => {
     const normalizedPathname = pathname.replace(/\/+$/, '') || '/';
 
     if (normalizedPathname === '/' || normalizedPathname === portalBasePath) {
-      return { tab: defaultInternalTab, profession: 'all', candidateId: null, candidateTab: 'details' as const };
+      return { tab: homeTab, profession: 'all', candidateId: null, candidateTab: 'details' as const };
     }
 
     // Role-neutral staff links (app shortcut, phone alerts): /staff/whatsapp = <portal>/whatsapp.
@@ -395,7 +402,7 @@ const AppContent = () => {
     syncFromPath();
     window.addEventListener('popstate', syncFromPath);
     return () => window.removeEventListener('popstate', syncFromPath);
-  }, [defaultInternalTab, isInternalPortal, portalBasePath]);
+  }, [defaultInternalTab, homeTab, isInternalPortal, portalBasePath]);
 
   useEffect(() => {
     const activeSectionId = SECTION_BY_TAB[activeTab];
@@ -456,13 +463,13 @@ const AppContent = () => {
       (!normalizedPathname.startsWith(`${portalBasePath}/`) && !normalizedPathname.startsWith('/staff/'));
 
     if (shouldRedirect) {
-      const nextUrl = buildPortalUrl(defaultInternalTab);
+      const nextUrl = buildPortalUrl(homeTab);
       if (window.location.pathname + window.location.search !== nextUrl) {
         window.history.replaceState({}, '', nextUrl);
       }
-      setActiveTab(defaultInternalTab);
+      setActiveTab(homeTab);
     }
-  }, [candidatePortalPath, defaultInternalTab, employerPortalPath, partnerPortalPath, portalBasePath, portalProfileLoading, session, user.role]);
+  }, [candidatePortalPath, defaultInternalTab, employerPortalPath, homeTab, partnerPortalPath, portalBasePath, portalProfileLoading, session, user.role]);
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -785,8 +792,8 @@ const AppContent = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
-      {!isBrowserView && <header className="sticky top-0 z-40 shrink-0 border-b border-slate-200 bg-white/92 shadow-[0_1px_0_rgba(15,23,42,0.04)] backdrop-blur supports-[backdrop-filter]:bg-white/84">
+    <div className={`${activeTab === 'whatsapp-inbox' ? 'portal-fixed h-[100dvh] overflow-hidden' : 'min-h-screen'} bg-gray-50 flex flex-col`}>
+      {!isBrowserView && <header className="portal-topbar sticky top-0 z-40 shrink-0 border-b border-slate-200 bg-white/92 shadow-[0_1px_0_rgba(15,23,42,0.04)] backdrop-blur supports-[backdrop-filter]:bg-white/84">
         <div className="px-3 md:px-5 py-2.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 md:gap-3 min-w-0 flex-1">
@@ -809,7 +816,7 @@ const AppContent = () => {
                     {user.role === 'admin' ? 'Admin Portal' : 'Worker Portal'}
                   </span>
                 </div>
-                <div className="mt-0.5 flex min-w-0 items-center gap-2 text-[11px] sm:text-xs text-slate-500">
+                <div className="mt-0.5 hidden sm:flex min-w-0 items-center gap-2 text-[11px] sm:text-xs text-slate-500">
                   <p className="truncate">Recruitment Operations Platform</p>
                   <span className="hidden xl:inline text-slate-300">•</span>
                   <span className="hidden xl:inline-flex items-center gap-1 truncate text-slate-500">

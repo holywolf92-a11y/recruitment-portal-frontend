@@ -80,30 +80,47 @@ self.addEventListener('push', (event) => {
     data = { body: event.data ? event.data.text() : '' };
   }
   const title = data.title || 'New WhatsApp message';
+  // A dot on the app icon until the inbox is opened (the inbox then shows the real count).
+  const badge =
+    self.navigator && typeof self.navigator.setAppBadge === 'function'
+      ? self.navigator.setAppBadge().catch(() => {})
+      : Promise.resolve();
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body: data.body || '',
-      icon: '/icons/icon-192.png',
-      badge: '/icons/badge-96.png',
-      tag: data.tag || 'falisha-whatsapp',
-      renotify: true,
-      data: { url: data.url || '/staff/whatsapp' },
-    }),
+    Promise.all([
+      self.registration.showNotification(title, {
+        body: data.body || '',
+        icon: '/icons/icon-192.png',
+        badge: '/icons/badge-96.png',
+        tag: data.tag || 'falisha-whatsapp',
+        renotify: true,
+        data: { url: data.url || '/staff/whatsapp' },
+      }),
+      badge,
+    ]),
   );
 });
 
+// Inbox pages: /staff/whatsapp, /admin/whatsapp, /management/whatsapp.
+const INBOX_PATH = /^\/(staff|admin|management)\/whatsapp\/?$/;
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = new URL((event.notification.data && event.notification.data.url) || '/staff/whatsapp', self.location.origin).href;
+  const target = new URL((event.notification.data && event.notification.data.url) || '/staff/whatsapp', self.location.origin);
+  const conversationId = target.searchParams.get('c');
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windows) => {
       const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
       if (open) {
         await open.focus();
-        if ('navigate' in open) return open.navigate(target).catch(() => self.clients.openWindow(target));
+        // Inbox already open: switch to the chat in place instead of reloading the app.
+        if (conversationId && INBOX_PATH.test(new URL(open.url).pathname)) {
+          open.postMessage({ type: 'open-chat', conversationId });
+          return undefined;
+        }
+        if ('navigate' in open) return open.navigate(target.href).catch(() => self.clients.openWindow(target.href));
         return undefined;
       }
-      return self.clients.openWindow(target);
+      return self.clients.openWindow(target.href);
     }),
   );
 });
