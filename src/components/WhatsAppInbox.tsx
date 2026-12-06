@@ -620,6 +620,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   // ── State ─────────────────────────────────────────────────────────────────
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [totalConversations, setTotalConversations] = useState(0);
+  const [waitingTotal, setWaitingTotal] = useState<number | null>(null);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasOlder, setHasOlder] = useState(false);
@@ -662,6 +663,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   const searchRequestRef = useRef(0);
   const serverOffsetRef = useRef(0);
   const refreshTimersRef = useRef<Record<string, number>>({});
+  const waitingTimerRef = useRef<number | null>(null);
   const fetchingConversationRef = useRef<string | null>(null);
 
   const coarsePointer = useMemo(
@@ -706,7 +708,9 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     return (sendError || '').toLowerCase().includes('template');
   }, [sendError]);
 
-  const unreadChats = useMemo(() => conversations.filter((c) => c.unread_count > 0).length, [conversations]);
+  // The list holds only the chats loaded so far; the server count covers every chat.
+  const loadedUnreadChats = useMemo(() => conversations.filter((c) => c.unread_count > 0).length, [conversations]);
+  const unreadChats = waitingTotal ?? loadedUnreadChats;
 
   const isSearching = searchQuery.trim().length >= 2;
   const visibleConversations = isSearching ? (searchResults ?? []) : conversations;
@@ -767,6 +771,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
       serverOffsetRef.current = offset + list.length;
       setTotalConversations((data?.total ?? 0) as number);
       setConversations((prev) => (append ? appendConversations(prev, list) : list));
+      if (!append) refreshWaitingCount(0);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -863,11 +868,24 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
     setSearchResults((prev) => (prev ? prev.map((c) => (c.id === id ? { ...c, ...patch } : c)) : prev));
   }
 
+  /** Re-count chats waiting for a reply across all chats (debounced; events come in bursts). */
+  function refreshWaitingCount(delayMs = 800) {
+    if (waitingTimerRef.current) window.clearTimeout(waitingTimerRef.current);
+    waitingTimerRef.current = window.setTimeout(async () => {
+      waitingTimerRef.current = null;
+      try {
+        const data = await api('/waiting-count');
+        if (typeof data?.count === 'number') setWaitingTotal(data.count);
+      } catch { /* keep showing the loaded-list count */ }
+    }, delayMs);
+  }
+
   async function markRead(conversationId: string) {
     patchConversation(conversationId, { unread_count: 0 });
     try {
       await api(`/conversations/${conversationId}/mark-read`, { method: 'POST' });
     } catch { /* fail-open */ }
+    refreshWaitingCount();
   }
 
   /** Re-fetch one chat (after a new message or change) instead of reloading the whole list. */
@@ -883,6 +901,8 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
         // Staff are looking at this chat right now: new messages are read as they arrive.
         if (conv.id === selectedIdRef.current && conv.unread_count > 0 && document.visibilityState === 'visible') {
           markRead(conv.id);
+        } else {
+          refreshWaitingCount();
         }
       } catch { /* the next event or refresh will catch up */ }
     }, 400);
