@@ -2184,7 +2184,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                         ? `📋 Template · ${prettyTemplateName(m.template_name)}`
                         : null;
                       const label = m.direction === 'ai'
-                        ? '🤖 AI reply'
+                        ? '💬 Ayesha'
                         : templateLabel
                           ? templateLabel
                           : !isInbound && !m.sent_by_user_id
