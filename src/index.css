@@ -1801,3 +1801,10 @@
 
 /* WhatsApp inbox filter chips: swipe sideways on narrow screens without a scrollbar */
 .wa-filter-chips::-webkit-scrollbar { display: none; }
+
+/* WhatsApp inbox: full-screen send preview on phones, pulsing dot while recording */
+@media (max-width: 639px) {
+  .wa-attach-sheet { width: 100% !important; height: 100% !important; border-radius: 0 !important; }
+}
+@keyframes wa-rec-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+.wa-rec-dot { animation: wa-rec-pulse 1.2s ease-in-out infinite; }

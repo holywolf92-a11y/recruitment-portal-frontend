@@ -5,10 +5,13 @@
  *  - Built files under /assets/ and /icons/ (hashed names): cache first.
  *  - Everything else (API, Supabase, WhatsApp links, uploads): never touched.
  *  - Staff WhatsApp alerts: shows the push notification; a tap opens that chat.
+ *  - Share target: files shared into the installed app (Android) are kept in a cache and
+ *    the WhatsApp inbox opens to send them.
  */
 const CACHE = 'falisha-shell-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 const MAX_ASSETS = 80;
+const SHARE_CACHE = 'falisha-share';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -20,7 +23,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key !== SHARE_CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
@@ -31,8 +34,37 @@ async function trimCache(cache) {
   for (let i = 0; i < extra; i++) await cache.delete(keys[i]);
 }
 
+// Android "Share → Falisha Jobs" (manifest share_target): keep the files, open the inbox.
+async function receiveShare(request) {
+  try {
+    const form = await request.formData();
+    const files = form.getAll('files').filter((f) => f && typeof f === 'object' && typeof f.size === 'number' && f.size > 0);
+    const text = ['title', 'text', 'url'].map((k) => form.get(k)).filter((v) => typeof v === 'string' && v.trim()).join('\n');
+    await caches.delete(SHARE_CACHE);
+    const cache = await caches.open(SHARE_CACHE);
+    for (let i = 0; i < files.length && i < 10; i++) {
+      await cache.put(`/share-target/file/${i}`, new Response(files[i], {
+        headers: {
+          'Content-Type': files[i].type || 'application/octet-stream',
+          'X-File-Name': encodeURIComponent(files[i].name || `file-${i + 1}`),
+        },
+      }));
+    }
+    await cache.put('/share-target/meta', new Response(JSON.stringify({ text, count: Math.min(files.length, 10) }), {
+      headers: { 'Content-Type': 'application/json' },
+    }));
+  } catch (err) {
+    // Nothing usable was shared; still open the app.
+  }
+  return Response.redirect('/staff/whatsapp?share=1', 303);
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
+  if (request.method === 'POST' && new URL(request.url).pathname === '/share-target') {
+    event.respondWith(receiveShare(request));
+    return;
+  }
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);

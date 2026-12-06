@@ -4,8 +4,12 @@ import { useAuth, supabase } from '../lib/authContext';
 import { StaffAlertsButton } from './StaffAlertsButton';
 import {
   AlertCircle, ArrowLeft, Briefcase, CalendarClock, Check, CheckCheck, ChevronUp, Clock, Download,
-  ExternalLink, FileText, Globe, Phone, Search, Send, Star, User, X,
+  ExternalLink, FileText, Globe, Mic, Paperclip, Phone, Search, Send, Smile, Star, Trash2, User, X,
 } from 'lucide-react';
+import {
+  AttachMenu, AttachmentPreview, EmojiPicker, formatDuration, planForFile, prepareImage,
+  uploadWithProgress, useVoiceRecorder, voiceRecordingSupported, type AttachSource,
+} from './whatsappComposerParts';
 import {
   cleanBody, cleanPreview, conversationTitle, dayLabel, formatPhone, hasContactName,
   isInternalWhatsAppId, listTimeLabel, unreadBadge,
@@ -161,6 +165,15 @@ const FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
 
 type ReplyMode = 'ai' | 'human';
 
+const COMPOSER_ICON_BUTTON: React.CSSProperties = {
+  width: 38, height: 44, flexShrink: 0, border: 'none', background: 'none', cursor: 'pointer',
+  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
+};
+const COMPOSER_ROUND_BUTTON: React.CSSProperties = {
+  width: 44, height: 44, borderRadius: '50%', border: 'none', flexShrink: 0, cursor: 'pointer',
+  display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background 0.2s',
+};
+
 type Conversation = {
   id: string;
   phone_number: string;
@@ -219,6 +232,12 @@ type Message = {
   kind?: string | null;
   /** The original WhatsApp message for inbound rows (button replies, reactions, locations…). */
   inbound?: any;
+  /** Media just sent from this device: shown from memory while (and after) it uploads. */
+  localUrl?: string | null;
+  /** Upload progress 0–1 while sending a file. */
+  progress?: number | null;
+  /** Why sending failed, shown under the bubble. */
+  errorText?: string | null;
 };
 
 type AppointmentType = 'Interview' | 'Document Review' | 'Follow-up' | 'In-person Visit' | 'Video Call';
@@ -583,7 +602,9 @@ function DayDivider({ label }: { label: string }) {
   );
 }
 
-function MessageContent({ m, fetchUrl }: { m: Message; fetchUrl: FetchMediaUrl }) {
+function MessageContent({ m, fetchUrl: serverUrl }: { m: Message; fetchUrl: FetchMediaUrl }) {
+  // Files sent from this device show from memory: no download, no flicker after upload.
+  const fetchUrl: FetchMediaUrl = m.localUrl ? async () => m.localUrl ?? null : serverUrl;
   const type = m.message_type;
   const isImage = type === 'image' || type === 'sticker';
   const isAudio = type === 'audio';
@@ -660,6 +681,18 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   const [modeError, setModeError] = useState<string | null>(null);
   const [modeLoading, setModeLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+
+  // Attachments, voice notes, emoji
+  const [pendingFiles, setPendingFiles] = useState<File[] | null>(null);
+  const [attachCaption, setAttachCaption] = useState('');
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [showEmoji, setShowEmoji] = useState(false);
+  const [sharedItems, setSharedItems] = useState<{ files: File[]; text: string } | null>(null);
+  const recorder = useVoiceRecorder();
+  const canRecord = useMemo(() => voiceRecordingSupported(), []);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const documentInputRef = useRef<HTMLInputElement | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Conversation[] | null>(null);
@@ -989,12 +1022,135 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
         return prev.map((m) => (m.id === msg.id ? { ...m, ...msg } : m));
       }
       let next = prev;
+      let incoming = msg;
       // Our own message coming back from the server: replace the "sending" placeholder.
       if (msg.direction === 'outbound' && msg.sent_by_user_id && msg.sent_by_user_id === myUserId) {
-        const temp = prev.find((m) => m.id.startsWith('temp-') && m.body === msg.body);
-        if (temp) next = prev.filter((m) => m.id !== temp.id);
+        const temp = prev.find((m) => m.id.startsWith('temp-') && m.body === msg.body && m.message_type === msg.message_type);
+        if (temp) {
+          next = prev.filter((m) => m.id !== temp.id);
+          if (temp.localUrl) incoming = { ...msg, localUrl: temp.localUrl };
+        }
       }
-      return [...next, msg].sort(byTime);
+      return [...next, incoming].sort(byTime);
+    });
+  }
+
+  // ── Files, voice notes, emoji ─────────────────────────────────────────────
+
+  /** Uploads one file and sends it on WhatsApp, with a "sending" bubble and progress. */
+  async function sendMedia(conversationId: string, file: File, opts?: { caption?: string; voice?: boolean }): Promise<boolean> {
+    const header = authHeaderRef.current;
+    if (!header) return false;
+    const caption = (opts?.caption ?? '').trim();
+    const plan = planForFile(file);
+    const kind = opts?.voice ? 'audio' : plan.kind;
+    const toSend = !opts?.voice && plan.kind === 'image' ? await prepareImage(file) : file;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const localUrl = URL.createObjectURL(toSend);
+    const now = new Date().toISOString();
+    const body = caption || `[${kind}]`;
+    pendingScrollRef.current = { kind: 'bottom', smooth: true };
+    setMessages((prev) => [...prev, {
+      id: tempId, conversation_id: conversationId, direction: 'outbound', body, message_type: kind,
+      status: 'sending', created_at: now, media_id: null, mime_type: toSend.type || null,
+      file_name: toSend.name || null, sent_by_user_id: myUserId, localUrl, progress: 0,
+    }]);
+
+    const form = new FormData();
+    form.append('file', toSend, toSend.name || 'file');
+    if (caption) form.append('caption', caption);
+    if (opts?.voice) form.append('kind', 'voice');
+    try {
+      const res = await uploadWithProgress({
+        url: `${API_BASE_URL}/whatsapp-inbox/conversations/${conversationId}/send-media`,
+        form,
+        headers: header,
+        onProgress: (fraction) => setMessages((prev) => prev.map((m) => (m.id === tempId ? { ...m, progress: fraction } : m))),
+      });
+      const stored = res?.message ? { ...toViewMessage(res.message), localUrl } : null;
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.id !== tempId);
+        if (!stored) return prev.map((m) => (m.id === tempId ? { ...m, status: 'sent', progress: null } : m));
+        return without.some((m) => m.id === stored.id)
+          ? without.map((m) => (m.id === stored.id ? { ...m, localUrl } : m))
+          : [...without, stored].sort(byTime);
+      });
+      patchConversation(conversationId, {
+        last_message_preview: stored?.body ?? body, last_message_at: stored?.created_at ?? now, unread_count: 0,
+      });
+      setConversations((prev) => sortConversations(prev));
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const windowClosed = msg.includes('24h_window_expired');
+      setMessages((prev) => prev.map((m) => (m.id === tempId
+        ? { ...m, status: 'failed', progress: null, errorText: windowClosed ? '24-hour window closed' : msg }
+        : m)));
+      setSendError(windowClosed ? '24-hour window expired. Use a template message.' : msg);
+      return !windowClosed;
+    }
+  }
+
+  function openFilePicker(source: AttachSource) {
+    setShowAttachMenu(false);
+    const input = source === 'camera' ? cameraInputRef.current
+      : source === 'gallery' ? galleryInputRef.current
+      : documentInputRef.current;
+    input?.click();
+  }
+
+  function chooseFiles(list: FileList | File[] | null | undefined) {
+    const files = Array.from(list ?? []).filter((f) => f && f.size > 0);
+    if (!files.length) return;
+    setSendError(null);
+    setShowEmoji(false);
+    setAttachCaption('');
+    setPendingFiles((prev) => [...(prev ?? []), ...files].slice(0, 10));
+  }
+
+  async function sendPendingFiles() {
+    const conversationId = selectedIdRef.current;
+    const files = (pendingFiles ?? []).filter((f) => !planForFile(f).error);
+    const caption = attachCaption;
+    setPendingFiles(null);
+    setAttachCaption('');
+    if (!conversationId) return;
+    for (let i = 0; i < files.length; i++) {
+      const ok = await sendMedia(conversationId, files[i], { caption: i === 0 ? caption : '' });
+      if (!ok) break; // 24-hour window closed: the rest would fail the same way
+    }
+  }
+
+  async function startRecording() {
+    setSendError(null);
+    setShowEmoji(false);
+    setShowAttachMenu(false);
+    try {
+      await recorder.start();
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function finishRecording() {
+    const conversationId = selectedIdRef.current;
+    if (recorder.seconds < 1) { recorder.cancel(); return; } // a tap, not a message
+    const file = await recorder.stop();
+    if (file && conversationId) await sendMedia(conversationId, file, { voice: true });
+  }
+
+  function insertEmoji(emoji: string) {
+    const el = composerRef.current;
+    const start = el?.selectionStart ?? draft.length;
+    const end = el?.selectionEnd ?? draft.length;
+    const next = draft.slice(0, start) + emoji + draft.slice(end);
+    setDraft(next);
+    requestAnimationFrame(() => {
+      if (!el) return;
+      const caret = start + emoji.length;
+      if (!coarsePointer) el.focus(); // on phones, focusing would pop the keyboard over the picker
+      el.setSelectionRange(caret, caret);
+      growComposer(el);
     });
   }
 
@@ -1173,6 +1329,55 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
   latest.current = { loadConversations, loadMessages, appendIncoming, scheduleConversationRefresh, markRead, openChat };
 
   // ── Effects ────────────────────────────────────────────────────────────────
+
+  // Files shared into the installed app (Android: Share → Falisha Jobs). public/sw.js keeps
+  // them in a cache and opens /staff/whatsapp?share=1; staff then pick the chat.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('share') !== '1') return;
+    params.delete('share');
+    const query = params.toString();
+    window.history.replaceState(window.history.state, '', window.location.pathname + (query ? `?${query}` : ''));
+    (async () => {
+      try {
+        if (!('caches' in window)) return;
+        const cache = await caches.open('falisha-share');
+        const meta = await cache.match('/share-target/meta');
+        if (!meta) return;
+        const info = (await meta.json()) as { text?: string; count?: number };
+        const files: File[] = [];
+        for (let i = 0; i < (info.count ?? 0); i++) {
+          const res = await cache.match(`/share-target/file/${i}`);
+          if (!res) continue;
+          const blob = await res.blob();
+          const name = decodeURIComponent(res.headers.get('X-File-Name') || `file-${i + 1}`);
+          files.push(new File([blob], name, { type: blob.type || res.headers.get('Content-Type') || '' }));
+        }
+        await caches.delete('falisha-share');
+        if (files.length || info.text) setSharedItems({ files, text: info.text ?? '' });
+      } catch { /* nothing usable was shared */ }
+    })();
+  }, []);
+
+  // Shared files wait until staff pick a chat, then open ready to send.
+  useEffect(() => {
+    if (!sharedItems || !selectedConversationId) return;
+    if (sharedItems.files.length) {
+      setPendingFiles(sharedItems.files);
+      setAttachCaption(sharedItems.text);
+    } else if (sharedItems.text) {
+      setDraft((d) => (d ? `${d}\n${sharedItems.text}` : sharedItems.text));
+    }
+    setSharedItems(null);
+  }, [sharedItems, selectedConversationId]);
+
+  // Switching chats stops a recording and closes the menus.
+  useEffect(() => {
+    recorder.cancel();
+    setShowAttachMenu(false);
+    setShowEmoji(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedConversationId]);
 
   // Opened from a phone alert (/staff/whatsapp?c=<conversationId>): go straight to that chat.
   useEffect(() => {
@@ -1446,6 +1651,22 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
             )}
           </div>
 
+          {sharedItems && (
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', flexShrink: 0,
+              background: '#d9fdd3', fontSize: 13, color: '#0b3d2e',
+            }}>
+              <span style={{ flex: 1 }}>
+                📤 Choose a chat to send {sharedItems.files.length
+                  ? `${sharedItems.files.length} file${sharedItems.files.length === 1 ? '' : 's'}`
+                  : 'the shared text'}
+              </span>
+              <button onClick={() => setSharedItems(null)} style={{
+                border: 'none', background: 'none', color: '#008069', fontWeight: 700, fontSize: 13, cursor: 'pointer',
+              }}>Cancel</button>
+            </div>
+          )}
+
           {loadError && (
             <div style={{ padding: '8px 14px', fontSize: 12, color: '#dc2626', background: '#fef2f2', flexShrink: 0 }}>
               {loadError}
@@ -1549,6 +1770,14 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
         {/* ── RIGHT PANEL — chat view or empty state ──────────────────────── */}
         <div
           className={`flex-col min-w-0 min-h-0 flex-1 ${!selectedConversationId ? 'hidden sm:flex' : 'flex'}`}
+          onDragOver={(e) => {
+            if (selectedConversation && !isTakenOverByOther && Array.from(e.dataTransfer?.types ?? []).includes('Files')) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            if (!selectedConversation || isTakenOverByOther || !e.dataTransfer?.files?.length) return;
+            e.preventDefault();
+            chooseFiles(e.dataTransfer.files);
+          }}
           style={{ background: WA_CHAT_BG }}
         >
           {selectedConversation ? (
@@ -1755,7 +1984,15 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                               }}>{label}</div>
                             )}
                             <MessageContent m={m} fetchUrl={fetchMediaUrl} />
+                            {failed && m.errorText && (
+                              <div style={{ fontSize: 11.5, color: '#b91c1c', marginTop: 3 }}>{m.errorText}</div>
+                            )}
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4, marginTop: 2 }}>
+                              {m.status === 'sending' && typeof m.progress === 'number' && (
+                                <span style={{ fontSize: 10.5, color: '#667781', fontWeight: 600 }}>
+                                  {m.progress < 1 ? `Uploading ${Math.round(m.progress * 100)}%` : 'Sending…'}
+                                </span>
+                              )}
                               {failed && <span style={{ fontSize: 10.5, color: '#dc2626', fontWeight: 600 }}>Not delivered</span>}
                               <span style={{ fontSize: 10.5, color: '#667781' }}>{formatBubbleTime(m.created_at)}</span>
                               {!isInbound && <MessageTicks status={m.status} />}
@@ -1782,47 +2019,124 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
                   </div>
                 )}
 
-                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
-                  <textarea
-                    ref={composerRef}
-                    rows={1}
-                    value={draft}
-                    onChange={(e) => { setDraft(e.target.value); growComposer(e.target); }}
-                    onKeyDown={(e) => {
-                      // Desktop: Enter sends, Shift+Enter adds a line. Phones: Enter adds a line
-                      // and the green button sends, like WhatsApp.
-                      if (e.key === 'Enter' && !e.shiftKey && !coarsePointer) {
-                        e.preventDefault();
-                        sendText(selectedConversation.id);
-                      }
-                    }}
-                    disabled={isTakenOverByOther}
-                    placeholder={isTakenOverByOther ? 'Locked by another admin…' : 'Type a message'}
-                    style={{
-                      flex: 1, minWidth: 0, resize: 'none',
-                      padding: '10px 16px', borderRadius: 22,
-                      border: 'none', background: '#fff',
-                      fontSize: 16, lineHeight: '22px', maxHeight: 132, overflowY: 'auto',
-                      outline: 'none', fontFamily: 'inherit',
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.08)',
-                    }}
-                  />
+                <div style={{ position: 'relative' }}>
+                  {showEmoji && <EmojiPicker onPick={insertEmoji} onClose={() => setShowEmoji(false)} />}
+                  {showAttachMenu && <AttachMenu onChoose={openFilePicker} onClose={() => setShowAttachMenu(false)} />}
 
-                  <button
-                    onClick={() => { sendText(selectedConversation.id); composerRef.current?.focus(); }}
-                    disabled={isTakenOverByOther || !draft.trim()}
-                    style={{
-                      width: 44, height: 44, borderRadius: '50%',
-                      background: draft.trim() && !isTakenOverByOther ? WA_LIGHT : '#c4cdd3',
-                      border: 'none',
-                      cursor: draft.trim() && !isTakenOverByOther ? 'pointer' : 'default',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      transition: 'background 0.2s', flexShrink: 0,
-                    }}
-                    aria-label="Send message"
-                  >
-                    <Send size={19} color="#fff" />
-                  </button>
+                  {recorder.state !== 'idle' ? (
+                    /* Recording a voice note: delete, timer, send */
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+                      <button onClick={() => recorder.cancel()} aria-label="Delete recording" style={COMPOSER_ICON_BUTTON}>
+                        <Trash2 size={21} color="#54656f" />
+                      </button>
+                      <div style={{
+                        flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10,
+                        background: '#fff', borderRadius: 22, padding: '11px 16px', boxShadow: '0 1px 2px rgba(0,0,0,0.08)',
+                      }}>
+                        <span className="wa-rec-dot" style={{ width: 10, height: 10, borderRadius: '50%', background: '#ef4444', flexShrink: 0 }} />
+                        <span style={{ fontSize: 15, color: '#111b21', fontVariantNumeric: 'tabular-nums' }}>
+                          {recorder.state === 'starting' ? 'Starting…' : formatDuration(recorder.seconds)}
+                        </span>
+                        <span style={{ fontSize: 13, color: '#667781', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          Recording voice note
+                        </span>
+                      </div>
+                      <button
+                        onClick={finishRecording}
+                        disabled={recorder.state !== 'recording'}
+                        aria-label="Send voice note"
+                        style={{ ...COMPOSER_ROUND_BUTTON, background: WA_LIGHT, opacity: recorder.state === 'recording' ? 1 : 0.6 }}
+                      >
+                        <Send size={19} color="#fff" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4 }}>
+                      <button
+                        onClick={() => { setShowAttachMenu(false); setShowEmoji((v) => !v); }}
+                        disabled={isTakenOverByOther}
+                        aria-label="Emoji"
+                        aria-expanded={showEmoji}
+                        style={{ ...COMPOSER_ICON_BUTTON, opacity: isTakenOverByOther ? 0.4 : 1 }}
+                      >
+                        <Smile size={23} color={showEmoji ? WA_MID : '#54656f'} />
+                      </button>
+                      <button
+                        onClick={() => { setShowEmoji(false); setShowAttachMenu((v) => !v); }}
+                        disabled={isTakenOverByOther}
+                        aria-label="Attach"
+                        aria-expanded={showAttachMenu}
+                        style={{ ...COMPOSER_ICON_BUTTON, opacity: isTakenOverByOther ? 0.4 : 1 }}
+                      >
+                        <Paperclip size={22} color={showAttachMenu ? WA_MID : '#54656f'} />
+                      </button>
+                      <textarea
+                        ref={composerRef}
+                        rows={1}
+                        value={draft}
+                        onChange={(e) => { setDraft(e.target.value); growComposer(e.target); }}
+                        onKeyDown={(e) => {
+                          // Desktop: Enter sends, Shift+Enter adds a line. Phones: Enter adds a line
+                          // and the green button sends, like WhatsApp.
+                          if (e.key === 'Enter' && !e.shiftKey && !coarsePointer) {
+                            e.preventDefault();
+                            sendText(selectedConversation.id);
+                          }
+                        }}
+                        onPaste={(e) => {
+                          // Pasting a screenshot or file opens the send preview.
+                          const files = e.clipboardData?.files;
+                          if (files && files.length) { e.preventDefault(); chooseFiles(files); }
+                        }}
+                        disabled={isTakenOverByOther}
+                        placeholder={isTakenOverByOther ? 'Locked by another admin…' : 'Type a message'}
+                        style={{
+                          flex: 1, minWidth: 0, resize: 'none', marginLeft: 2,
+                          padding: '10px 16px', borderRadius: 22,
+                          border: 'none', background: '#fff',
+                          fontSize: 16, lineHeight: '22px', maxHeight: 132, overflowY: 'auto',
+                          outline: 'none', fontFamily: 'inherit',
+                          boxShadow: '0 1px 2px rgba(0,0,0,0.08)',
+                        }}
+                      />
+
+                      {draft.trim() || !canRecord ? (
+                        <button
+                          onClick={() => { sendText(selectedConversation.id); composerRef.current?.focus(); }}
+                          disabled={isTakenOverByOther || !draft.trim()}
+                          style={{
+                            ...COMPOSER_ROUND_BUTTON, marginLeft: 4,
+                            background: draft.trim() && !isTakenOverByOther ? WA_LIGHT : '#c4cdd3',
+                            cursor: draft.trim() && !isTakenOverByOther ? 'pointer' : 'default',
+                          }}
+                          aria-label="Send message"
+                        >
+                          <Send size={19} color="#fff" />
+                        </button>
+                      ) : (
+                        <button
+                          onClick={startRecording}
+                          disabled={isTakenOverByOther}
+                          style={{
+                            ...COMPOSER_ROUND_BUTTON, marginLeft: 4,
+                            background: isTakenOverByOther ? '#c4cdd3' : WA_LIGHT,
+                          }}
+                          aria-label="Record voice note"
+                        >
+                          <Mic size={20} color="#fff" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Hidden pickers behind the attach menu */}
+                  <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" hidden
+                    onChange={(e) => { chooseFiles(e.target.files); e.target.value = ''; }} />
+                  <input ref={galleryInputRef} type="file" accept="image/*,video/*" multiple hidden
+                    onChange={(e) => { chooseFiles(e.target.files); e.target.value = ''; }} />
+                  <input ref={documentInputRef} type="file" multiple hidden
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,application/pdf,audio/*"
+                    onChange={(e) => { chooseFiles(e.target.files); e.target.value = ''; }} />
                 </div>
 
                 {/* Template composer (shown when 24h window expired) */}
@@ -1902,6 +2216,21 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
       </div>
 
       {/* ── Book Appointment Modal ───────────────────────────────────────── */}
+      {pendingFiles && pendingFiles.length > 0 && selectedConversation && (
+        <AttachmentPreview
+          files={pendingFiles}
+          chatName={selectedTitle}
+          caption={attachCaption}
+          onCaption={setAttachCaption}
+          onRemove={(i) => setPendingFiles((prev) => {
+            const next = (prev ?? []).filter((_, idx) => idx !== i);
+            return next.length ? next : null;
+          })}
+          onCancel={() => { setPendingFiles(null); setAttachCaption(''); }}
+          onSend={sendPendingFiles}
+        />
+      )}
+
       {showBookModal && selectedConversationId && (
         <BookAppointmentModal
           candidateName={selectedTitle}

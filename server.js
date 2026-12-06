@@ -21,6 +21,10 @@ const BACKEND_URL = (
 // Serve static files from build directory
 app.use(express.static(path.join(__dirname, 'build')));
 
+// Share target (installed app → Share): normally the service worker answers this. If it
+// isn't running yet, the shared files can't be kept, so just open the inbox.
+app.post('/share-target', (req, res) => res.redirect(303, '/staff/whatsapp'));
+
 // Parse requests with increased limits
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));

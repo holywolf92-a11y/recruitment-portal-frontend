@@ -726,6 +726,12 @@ const AppContent = () => {
   }
 
   if (!session) {
+    // Shared into the installed app but not signed in as staff: most likely a candidate
+    // sharing their CV, so open the CV form instead of the staff login.
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('share') === '1') {
+      window.location.replace('/apply/candidate?source=pwa-share');
+      return null;
+    }
     if (typeof window !== 'undefined' && window.location.pathname === '/admin/reviews') {
       window.history.replaceState({}, '', '/review/qr');
       return <ReviewPage />;
