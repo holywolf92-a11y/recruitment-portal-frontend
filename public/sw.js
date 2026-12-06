@@ -1,5 +1,5 @@
 /*
- * Falisha Jobs service worker: makes falishajobs.com installable as an app and lets the
+ * Falisha Manpower Enterprises service worker: makes falishajobs.com installable as an app and lets the
  * app shell open without a connection. Deliberately small:
  *  - Page loads: network first (so every deploy shows up at once), cached page when offline.
  *  - Built files under /assets/ and /icons/ (hashed names): cache first.
@@ -34,7 +34,7 @@ async function trimCache(cache) {
   for (let i = 0; i < extra; i++) await cache.delete(keys[i]);
 }
 
-// Android "Share → Falisha Jobs" (manifest share_target): keep the files, open the inbox.
+// Android "Share → Falisha Manpower Enterprises" (manifest share_target): keep the files, open the inbox.
 async function receiveShare(request) {
   try {
     const form = await request.formData();

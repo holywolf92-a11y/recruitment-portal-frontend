@@ -1,16 +1,31 @@
 // Persistent help affordance shown on every step of the three signup wizards
-// (Job Seeker, Employer, Partner). The phone link uses `tel:` so tapping on a
-// mobile dials the SIM; on desktop it hands off to the OS phone handler.
+// (Job Seeker, Employer, Partner). Employers get Raja Abid's direct line (`tel:`);
+// everyone else gets the business WhatsApp number (+92 330 0491387, the WhatsApp
+// API number), which opens a WhatsApp chat.
 // The gradient matches the role's hero accent so the pill feels native to
 // each wizard.
 
-import { Phone } from 'lucide-react';
+import { MessageCircle, Phone } from 'lucide-react';
 
 export type CallSupportVariant = 'jobseeker' | 'employer' | 'partner';
 
-const SUPPORT_NAME = 'Raja Abid';
-const SUPPORT_PHONE_E164 = '+923303333335';
-const SUPPORT_PHONE_DISPLAY = '+92 330 333 3335';
+type SupportContact = { href: string; label: string; action: string; display: string; whatsapp: boolean };
+
+const EMPLOYER_CONTACT: SupportContact = {
+  href: 'tel:+923303333335',
+  label: 'Call Raja Abid for help',
+  action: 'Call Raja Abid',
+  display: '+92 330 333 3335',
+  whatsapp: false,
+};
+
+const WHATSAPP_CONTACT: SupportContact = {
+  href: 'https://wa.me/923300491387',
+  label: 'WhatsApp Falisha Manpower Enterprises for help',
+  action: 'WhatsApp us',
+  display: '+92 330 0491387',
+  whatsapp: true,
+};
 
 // Role-keyed visual palette — mirrors JoinLanding.tsx hero gradients so the
 // pill feels like part of the same flow rather than a generic banner.
@@ -34,6 +49,7 @@ const VARIANTS: Record<CallSupportVariant, { gradient: string; shadow: string; a
 
 export function CallSupport({ variant }: { variant: CallSupportVariant }) {
   const v = VARIANTS[variant];
+  const contact = variant === 'employer' ? EMPLOYER_CONTACT : WHATSAPP_CONTACT;
   return (
     <div
       style={{
@@ -43,8 +59,9 @@ export function CallSupport({ variant }: { variant: CallSupportVariant }) {
       }}
     >
       <a
-        href={`tel:${SUPPORT_PHONE_E164}`}
-        aria-label={`Call ${SUPPORT_NAME} for help — ${SUPPORT_PHONE_DISPLAY}`}
+        href={contact.href}
+        {...(contact.whatsapp ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+        aria-label={`${contact.label} — ${contact.display}`}
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -83,11 +100,11 @@ export function CallSupport({ variant }: { variant: CallSupportVariant }) {
             flexShrink: 0,
           }}
         >
-          <Phone size={12} strokeWidth={2.5} />
+          {contact.whatsapp ? <MessageCircle size={12} strokeWidth={2.5} /> : <Phone size={12} strokeWidth={2.5} />}
         </span>
         <span style={{ color: '#64748b', fontWeight: 600 }}>Need help?</span>
         <span style={{ fontWeight: 800, color: '#0f172a' }}>
-          Call {SUPPORT_NAME}
+          {contact.action}
         </span>
         <span
           style={{
@@ -101,7 +118,7 @@ export function CallSupport({ variant }: { variant: CallSupportVariant }) {
             whiteSpace: 'nowrap',
           }}
         >
-          {SUPPORT_PHONE_DISPLAY}
+          {contact.display}
         </span>
       </a>
     </div>

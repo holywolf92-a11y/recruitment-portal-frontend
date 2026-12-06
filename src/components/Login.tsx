@@ -300,7 +300,7 @@ export function Login() {
     <div className="falisha-auth-shell">
       <section className={`falisha-auth-form-pane ${isSignUp ? 'falisha-auth-form-pane-signup' : ''}`}>
         <div className="falisha-auth-form-inner">
-          <div className="falisha-auth-logo">FALISHA JOBS</div>
+          <div className="falisha-auth-logo">Falisha Manpower Enterprises</div>
 
           <div className="falisha-auth-heading-block">
             <h1 className="falisha-auth-heading">{isSignUp ? 'Create your account' : 'Welcome back'}</h1>
@@ -593,7 +593,7 @@ export function Login() {
 
           <div className="falisha-auth-mobile-support">
             <div className="falisha-auth-mobile-support-card">
-              <button type="button" onClick={() => openWhatsApp('Hi Falisha Jobs, I need help from your expert team with my account and onboarding.')} className="falisha-auth-mobile-support-chip">
+              <button type="button" onClick={() => openWhatsApp('Hi Falisha Manpower Enterprises, I need help from your expert team with my account and onboarding.')} className="falisha-auth-mobile-support-chip">
                 <span className="falisha-auth-mobile-support-icon">
                   <MessageCircle className="h-5 w-5" />
                 </span>
@@ -695,12 +695,12 @@ export function Login() {
               </div>
 
               <div className="falisha-auth-bottom-actions">
-                <button type="button" onClick={() => openWhatsApp('Hi Falisha Jobs, please send me the intro and onboarding details on WhatsApp.')} className="falisha-auth-watch-btn">
+                <button type="button" onClick={() => openWhatsApp('Hi Falisha Manpower Enterprises, please send me the intro and onboarding details on WhatsApp.')} className="falisha-auth-watch-btn">
                   <span className="falisha-auth-play-icon">▷</span>
                   <span>Watch intro</span>
                 </button>
 
-                <button type="button" onClick={() => openWhatsApp('Hi Falisha Jobs, I want to chat with an expert on WhatsApp about jobs and onboarding.')} className="falisha-auth-consult-btn">
+                <button type="button" onClick={() => openWhatsApp('Hi Falisha Manpower Enterprises, I want to chat with an expert on WhatsApp about jobs and onboarding.')} className="falisha-auth-consult-btn">
                   <span className="falisha-auth-consult-icon">
                     <MessageCircle className="h-5 w-5" />
                   </span>
@@ -726,8 +726,8 @@ export function Login() {
           </div>
 
           <div className="falisha-auth-chat-wrap">
-            <button type="button" onClick={() => openWhatsApp('Hi Falisha Jobs, I want to chat with your expert team on WhatsApp.')} className="falisha-auth-chat-chip">Chat with our experts</button>
-            <button type="button" onClick={() => openWhatsApp('Hi Falisha Jobs, I need support from your expert team.')} className="falisha-auth-chat-circle">
+            <button type="button" onClick={() => openWhatsApp('Hi Falisha Manpower Enterprises, I want to chat with your expert team on WhatsApp.')} className="falisha-auth-chat-chip">Chat with our experts</button>
+            <button type="button" onClick={() => openWhatsApp('Hi Falisha Manpower Enterprises, I need support from your expert team.')} className="falisha-auth-chat-circle">
               <MessageCircle className="h-5 w-5" />
             </button>
           </div>

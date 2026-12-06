@@ -209,7 +209,7 @@ export default function EmployerApplicationWizard() {
             <div className="application-brand">
               <div className="application-brand-badge">F</div>
               <div className="application-brand-copy">
-                <strong>Falisha Jobs</strong>
+                <strong>Falisha Manpower Enterprises</strong>
                 <span>Employer intake</span>
               </div>
             </div>
@@ -237,7 +237,7 @@ export default function EmployerApplicationWizard() {
                   <div className="application-hero-pill"><Briefcase /></div>
                 </div>
                 <h1 className="application-title">Post a <span>requirement</span></h1>
-                <p className="application-lead">Tell Falisha what talent you need through a guided flow. Your requirement reaches the same backend, just with a cleaner mobile-first UX.</p>
+                <p className="application-lead">Tell Falisha Manpower Enterprises what talent you need through a guided flow. Your requirement reaches the same backend, just with a cleaner mobile-first UX.</p>
               </div>
               <div className="application-trust-row">
                 <div className="application-trust-card"><strong>Fast intake</strong><span>One step at a time for busy hiring teams.</span></div>
@@ -317,7 +317,7 @@ export default function EmployerApplicationWizard() {
           )}
 
           {currentStep === 8 && (
-            <StepSection title="Review your <span>requirement</span>" description="Confirm the hiring brief before submitting it to Falisha.">
+            <StepSection title="Review your <span>requirement</span>" description="Confirm the hiring brief before submitting it to Falisha Manpower Enterprises.">
               <div className="application-review">
                 <ReviewRow label="Company" value={form.companyName} onEdit={() => setCurrentStep(2)} />
                 <ReviewRow label="Contact" value={form.contactName} onEdit={() => setCurrentStep(2)} />
@@ -359,7 +359,7 @@ export default function EmployerApplicationWizard() {
           )}
         </div>
 
-        <footer className="application-footer">Copyright 2026 Falisha Jobs. <a href="/privacy-policy">Privacy</a> · <a href="#">Terms</a></footer>
+        <footer className="application-footer">Copyright 2026 Falisha Manpower Enterprises. <a href="/privacy-policy">Privacy</a> · <a href="#">Terms</a></footer>
       </div>
     </section>
   );

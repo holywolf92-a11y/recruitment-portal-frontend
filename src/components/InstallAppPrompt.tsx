@@ -93,14 +93,14 @@ export function InstallAppPrompt() {
   return (
     <div
       role="dialog"
-      aria-label="Install the Falisha Jobs app"
+      aria-label="Install the Falisha Manpower Enterprises app"
       className="fixed inset-x-3 bottom-3 z-[1000] mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl sm:bottom-5"
       style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
     >
       <div className="flex items-center gap-3">
         <img src="/icons/icon-192.png" alt="" className="h-12 w-12 flex-none rounded-xl border border-slate-100" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-slate-900">Install the Falisha Jobs app</p>
+          <p className="text-sm font-semibold text-slate-900">Install the Falisha Manpower Enterprises app</p>
           {mode === 'install' ? (
             <p className="text-xs text-slate-600">Open it from your home screen in one tap, like WhatsApp.</p>
           ) : (

@@ -314,7 +314,7 @@ export function EmployerPortalDashboard({
         <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-5 py-4">
           <div className="flex items-center gap-2">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-cyan-600 text-xs font-black text-white">F</span>
-            <span className="text-base font-bold text-cyan-600">Falisha Jobs</span>
+            <span className="text-base font-bold text-cyan-600">Falisha Manpower Enterprises</span>
           </div>
           <button
             type="button"
@@ -649,7 +649,7 @@ export function EmployerPortalDashboard({
                 <div className="border-b border-gray-200 px-6 py-5">
                   <h2 className="text-lg font-semibold text-gray-900">Post a New Requirement</h2>
                   <p className="mt-1 text-sm text-gray-500">
-                    Describe the role you need to fill — Falisha will source, screen, and deliver.
+                    Describe the role you need to fill — Falisha Manpower Enterprises will source, screen, and deliver.
                   </p>
                 </div>
 
@@ -847,7 +847,7 @@ export function EmployerPortalDashboard({
               <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
                 <div className="border-b border-gray-200 px-6 py-5">
                   <h2 className="text-lg font-semibold text-gray-900">Company Profile</h2>
-                  <p className="mt-1 text-sm text-gray-500">Update your company details visible to the Falisha team.</p>
+                  <p className="mt-1 text-sm text-gray-500">Update your company details visible to the Falisha Manpower Enterprises team.</p>
                 </div>
                 <form onSubmit={handleProfileSave} className="px-6 py-5 space-y-4">
                   {[

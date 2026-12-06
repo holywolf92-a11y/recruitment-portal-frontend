@@ -21,11 +21,11 @@ const SHAREABLE_KEYS = new Set(['whatsapp-channel', 'facebook', 'linkedin', 'x']
 
 function buildShareUrl(key: string, appLink: string): string {
   const encodedUrl = encodeURIComponent(appLink);
-  const encodedMsg = encodeURIComponent(`🌟 Apply for overseas jobs with Falisha Manpower!\n📝 ${appLink}`);
+  const encodedMsg = encodeURIComponent(`🌟 Apply for overseas jobs with Falisha Manpower Enterprises!\n📝 ${appLink}`);
   if (key === 'whatsapp-channel') return `https://wa.me/?text=${encodedMsg}`;
   if (key === 'facebook') return `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`;
   if (key === 'linkedin') return `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`;
-  if (key === 'x') return `https://twitter.com/intent/tweet?text=${encodeURIComponent('🌟 Apply for overseas jobs with Falisha Manpower!')}&url=${encodedUrl}`;
+  if (key === 'x') return `https://twitter.com/intent/tweet?text=${encodeURIComponent('🌟 Apply for overseas jobs with Falisha Manpower Enterprises!')}&url=${encodedUrl}`;
   return appLink;
 }
 
@@ -55,7 +55,7 @@ export function ApplicationLinkGenerator() {
   const shareViaWhatsApp = () => {
     const message = encodeURIComponent(
       `🌟 *Overseas Job Opportunity* 🌟\n\n` +
-      `Apply now with Falisha Manpower for employment in Gulf countries!\n\n` +
+      `Apply now with Falisha Manpower Enterprises for employment in Gulf countries!\n\n` +
       `📝 Fill out our online application form:\n${applicationLink}\n\n` +
       `We're currently recruiting for positions in UAE, Saudi Arabia, Qatar, and more.\n\nApply today!`
     );
@@ -63,12 +63,12 @@ export function ApplicationLinkGenerator() {
   };
 
   const shareViaEmail = () => {
-    const subject = encodeURIComponent('Apply for Overseas Employment - Falisha Manpower');
+    const subject = encodeURIComponent('Apply for Overseas Employment - Falisha Manpower Enterprises');
     const body = encodeURIComponent(
       `Dear Candidate,\n\nThank you for your interest in overseas employment opportunities.\n\n` +
       `Please complete our online application form at:\n${applicationLink}\n\n` +
       `We are currently recruiting for various positions in Gulf countries including UAE, Saudi Arabia, Qatar, Oman, and more.\n\n` +
-      `Best regards,\nFalisha Manpower Team`
+      `Best regards,\nFalisha Manpower Enterprises Team`
     );
     window.location.href = `mailto:?subject=${subject}&body=${body}`;
   };
@@ -237,7 +237,7 @@ export function ApplicationLinkGenerator() {
       {/* ── Our Social Profiles ──────────────────────────────────────────── */}
       <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
         <div className="mb-4">
-          <p className="font-semibold text-gray-900">Falisha Manpower — Social Profiles</p>
+          <p className="font-semibold text-gray-900">Falisha Manpower Enterprises — Social Profiles</p>
           <p className="mt-0.5 text-xs text-gray-500">Follow and manage the official channels — direct candidates here to stay connected</p>
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

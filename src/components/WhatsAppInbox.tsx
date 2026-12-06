@@ -1345,7 +1345,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
       `⏱ *Duration:* ${durationMins} mins` +
       (location ? `\n📍 *Location:* ${location}` : '') +
       (notes ? `\n\n📝 ${notes}` : '') +
-      `\n\nPlease reply *CONFIRM* to confirm.\n_— Falisha Manpower_`;
+      `\n\nPlease reply *CONFIRM* to confirm.\n_— Falisha Manpower Enterprises_`;
 
     setApptSending(true);
     setApptError(null);
@@ -1393,7 +1393,7 @@ export function WhatsAppInbox({ onNavigateToCandidate }: { onNavigateToCandidate
 
   // ── Effects ────────────────────────────────────────────────────────────────
 
-  // Files shared into the installed app (Android: Share → Falisha Jobs). public/sw.js keeps
+  // Files shared into the installed app (Android: Share → Falisha Manpower Enterprises). public/sw.js keeps
   // them in a cache and opens /staff/whatsapp?share=1; staff then pick the chat.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

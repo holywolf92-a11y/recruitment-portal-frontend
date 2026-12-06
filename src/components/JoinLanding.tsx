@@ -70,7 +70,7 @@ export function JoinLanding() {
             <Globe style={{ width: '1.125rem', height: '1.125rem', color: '#fff' }} />
           </div>
           <div>
-            <div style={{ fontSize: '0.9375rem', fontWeight: 800, color: '#111827', lineHeight: 1 }}>Falisha Jobs</div>
+            <div style={{ fontSize: '0.9375rem', fontWeight: 800, color: '#111827', lineHeight: 1 }}>Falisha Manpower Enterprises</div>
             <div style={{ fontSize: '0.6875rem', color: '#6b7280', lineHeight: 1, marginTop: '0.2rem' }}>International Manpower</div>
           </div>
         </div>
@@ -95,7 +95,7 @@ export function JoinLanding() {
           <span style={{ background: 'linear-gradient(90deg,#2563eb,#7c3aed)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text' }}>Here</span>
         </h1>
         <p style={{ fontSize: '0.9375rem', color: '#6b7280', textAlign: 'center', maxWidth: '30rem', lineHeight: 1.65, margin: '0 0 2rem' }}>
-          Choose how you want to work with Falisha — whether you're looking for a job, hiring staff, or joining as a partner.
+          Choose how you want to work with Falisha Manpower Enterprises — whether you're looking for a job, hiring staff, or joining as a partner.
         </p>
 
         {/* ── Cards ── */}
@@ -169,7 +169,7 @@ export function JoinLanding() {
 
       {/* ── Footer ── */}
       <footer style={{ position: 'relative', zIndex: 10, textAlign: 'center', padding: '1.25rem 1.25rem', fontSize: '0.6875rem', color: '#9ca3af', borderTop: '1px solid #f3f4f6', lineHeight: 1.8 }}>
-        <p>© {new Date().getFullYear()} Falisha Enterprises · Office 10-12, Umer Farooq Plaza, Murree Road, Rawalpindi</p>
+        <p>© {new Date().getFullYear()} Falisha Manpower Enterprises · Office 10-12, Umer Farooq Plaza, Murree Road, Rawalpindi</p>
         <p style={{ marginTop: '0.2rem' }}>
           <a href="mailto:cv@falishamanpower.com" style={{ color: 'inherit', textDecoration: 'none' }}>cv@falishamanpower.com</a>
           {' · '}

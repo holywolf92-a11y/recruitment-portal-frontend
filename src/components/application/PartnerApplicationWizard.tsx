@@ -201,7 +201,7 @@ export default function PartnerApplicationWizard() {
             <div className="application-brand">
               <div className="application-brand-badge">F</div>
               <div className="application-brand-copy">
-                <strong>Falisha Jobs</strong>
+                <strong>Falisha Manpower Enterprises</strong>
                 <span>Partner intake</span>
               </div>
             </div>
@@ -227,7 +227,7 @@ export default function PartnerApplicationWizard() {
                   <div className="application-hero-pill"><Briefcase /></div>
                 </div>
                 <h1 className="application-title">Become a <span>partner</span></h1>
-                <p className="application-lead">Join the Falisha network through the same guided smart-step flow. Submit your details once and we will set up your partner access.</p>
+                <p className="application-lead">Join the Falisha Manpower Enterprises network through the same guided smart-step flow. Submit your details once and we will set up your partner access.</p>
               </div>
               <div className="application-trust-row">
                 <div className="application-trust-card"><strong>Fast setup</strong><span>Mobile-first onboarding for field recruiters and agencies.</span></div>
@@ -241,7 +241,7 @@ export default function PartnerApplicationWizard() {
           {currentStep === 2 && (
             <StepSection title="Tell us about <span>yourself</span>" description="Start with the main applicant and your agency or company, if any.">
               <Field label="Your name *" error={errors.applicantName}><input className="application-input" value={form.applicantName} onChange={(e) => updateField('applicantName', e.target.value)} placeholder="Zeeshan Khan" /></Field>
-              <Field label="Company / agency name"><input className="application-input" value={form.companyName} onChange={(e) => updateField('companyName', e.target.value)} placeholder="Falisha Recruitment Partner" /></Field>
+              <Field label="Company / agency name"><input className="application-input" value={form.companyName} onChange={(e) => updateField('companyName', e.target.value)} placeholder="e.g. Gulf Star Recruitment Agency" /></Field>
               <StepActions onBack={goBack} onNext={goNext} />
             </StepSection>
           )}
@@ -275,7 +275,7 @@ export default function PartnerApplicationWizard() {
           )}
 
           {currentStep === 5 && (
-            <StepSection title="What kind of <span>partner</span> are you?" description="This is optional, but it helps the Falisha team understand how you plan to work with us.">
+            <StepSection title="What kind of <span>partner</span> are you?" description="This is optional, but it helps the Falisha Manpower Enterprises team understand how you plan to work with us.">
               <Field label="Partner type">
                 <select className="application-select" value={form.partnerType} onChange={(e) => updateField('partnerType', e.target.value)}>
                   <option value="">Select partner type</option>
@@ -325,7 +325,7 @@ export default function PartnerApplicationWizard() {
           )}
         </div>
 
-        <footer className="application-footer">Copyright 2026 Falisha Jobs. <a href="/privacy-policy">Privacy</a> · <a href="#">Terms</a></footer>
+        <footer className="application-footer">Copyright 2026 Falisha Manpower Enterprises. <a href="/privacy-policy">Privacy</a> · <a href="#">Terms</a></footer>
       </div>
     </section>
   );

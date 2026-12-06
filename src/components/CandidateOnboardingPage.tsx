@@ -516,7 +516,7 @@ export function CandidateOnboardingPage() {
                 <Sparkles className="h-4 w-4" />
               </div>
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#0a66c2]">Falisha Jobs</p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#0a66c2]">Falisha Manpower Enterprises</p>
                 <p className="text-[15px] font-semibold text-slate-900">Candidate profile</p>
               </div>
             </div>

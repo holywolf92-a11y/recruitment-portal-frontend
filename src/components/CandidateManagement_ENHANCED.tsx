@@ -455,7 +455,7 @@ export function CandidateManagement({ initialProfessionFilter = 'all', partnerId
   // ── Open email-with-CV modal pre-filled for a candidate ──────────────────────
   function openEmailModal(candidate: Candidate) {
     const subject = `CV: ${candidate.name}${candidate.position ? ` — ${candidate.position}` : ''}`;
-    const body = `Dear Recruiter,\n\nPlease find attached the employer-safe CV for the following candidate:\n\nName: ${candidate.name}\nProfession: ${candidate.position || '—'}\nPhone: ${candidate.phone || '—'}\nEmail: ${candidate.email || '—'}\nNationality: ${candidate.nationality || '—'}\nExperience: ${candidate.experience_years != null ? `${candidate.experience_years} years` : '—'}\n\nPlease see the secure CV download link below (generated after you click Send).\n\nRegards,\nFalisha Jobs Team`;
+    const body = `Dear Recruiter,\n\nPlease find attached the employer-safe CV for the following candidate:\n\nName: ${candidate.name}\nProfession: ${candidate.position || '—'}\nPhone: ${candidate.phone || '—'}\nEmail: ${candidate.email || '—'}\nNationality: ${candidate.nationality || '—'}\nExperience: ${candidate.experience_years != null ? `${candidate.experience_years} years` : '—'}\n\nPlease see the secure CV download link below (generated after you click Send).\n\nRegards,\nFalisha Manpower Enterprises Team`;
     setEmailTo('cv@falishamanpower.com');
     setEmailSubject(subject);
     setEmailBody(body);

@@ -11,8 +11,8 @@ const MESSAGES: Record<StaffAlertsState, string> = {
   on: 'Alerts are on for this device. New WhatsApp messages will pop up even when the app is closed.',
   off: 'Turn on alerts to get new WhatsApp messages on this device, even when the app is closed.',
   denied: 'Notifications are blocked for falishajobs.com. Allow them in the browser or phone settings, then try again.',
-  'ios-install': 'On iPhone, first install the app: tap Share, then Add to Home Screen. Open Falisha Jobs from the Home Screen and turn alerts on there.',
-  unsupported: 'This browser cannot show alerts. Use Chrome or Edge, or install the Falisha Jobs app.',
+  'ios-install': 'On iPhone, first install the app: tap Share, then Add to Home Screen. Open Falisha Manpower Enterprises from the Home Screen and turn alerts on there.',
+  unsupported: 'This browser cannot show alerts. Use Chrome or Edge, or install the Falisha Manpower Enterprises app.',
 };
 
 export function StaffAlertsButton({ accessToken }: { accessToken: string | null | undefined }) {

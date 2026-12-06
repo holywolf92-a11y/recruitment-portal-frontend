@@ -34,7 +34,7 @@ Our team will review your profile and contact you within 2-3 business days.
 🌐 Track your application: falisha.com/track/{id}
 
 Best regards,
-Falisha Manpower`,
+Falisha Manpower Enterprises`,
     variables: ['name', 'position', 'country', 'id'],
     autoSend: true,
     active: true,
@@ -48,7 +48,7 @@ Falisha Manpower`,
     subject: 'Application Received - {position} Position',
     message: `Dear {name},
 
-Thank you for applying to Falisha Manpower for the position of {position}.
+Thank you for applying to Falisha Manpower Enterprises for the position of {position}.
 
 We have successfully received your CV and it is now under review by our recruitment team.
 
@@ -69,7 +69,7 @@ If you have any questions, feel free to contact us:
 
 Best regards,
 Recruitment Team
-Falisha Manpower`,
+Falisha Manpower Enterprises`,
     variables: ['name', 'position', 'country', 'date', 'id'],
     autoSend: true,
     active: true,
@@ -98,7 +98,7 @@ You have been shortlisted for the {position} position.
 Reply "CONFIRM" to confirm your attendance.
 
 Good luck!
-Falisha Manpower`,
+Falisha Manpower Enterprises`,
     variables: ['name', 'position', 'interview_date', 'interview_time', 'interview_location'],
     autoSend: false,
     active: true,
@@ -109,7 +109,7 @@ Falisha Manpower`,
     name: 'Interview Scheduled - Email',
     type: 'Email',
     trigger: 'Interview Scheduled',
-    subject: 'Interview Invitation - {position} Position at Falisha Manpower',
+    subject: 'Interview Invitation - {position} Position at Falisha Manpower Enterprises',
     message: `Dear {name},
 
 Congratulations! You have been shortlisted for the {position} position.
@@ -151,7 +151,7 @@ We look forward to meeting you!
 
 Best regards,
 {recruiter_name}
-Falisha Manpower
+Falisha Manpower Enterprises
 Phone: {office_phone}
 Email: {office_email}`,
     variables: ['name', 'position', 'interview_date', 'interview_time', 'interview_location', 'recruiter_name', 'office_phone', 'office_email'],
@@ -201,7 +201,7 @@ Congratulations on your new opportunity!
 
 Best regards,
 {recruiter_name}
-Falisha Manpower`,
+Falisha Manpower Enterprises`,
     variables: ['name', 'position', 'country', 'employer_name', 'salary', 'contract_duration', 'benefits', 'recruiter_name'],
     autoSend: false,
     active: true,

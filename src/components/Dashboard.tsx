@@ -37,7 +37,7 @@ export function Dashboard() {
       <div className="space-y-6">
         <div>
           <h2 className="text-2xl font-bold text-gray-900">Dashboard</h2>
-          <p className="text-gray-500 text-sm mt-1">Welcome to Falisha Manpower Recruitment Portal</p>
+          <p className="text-gray-500 text-sm mt-1">Welcome to Falisha Manpower Enterprises Recruitment Portal</p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {[...Array(4)].map((_, i) => (
@@ -138,7 +138,7 @@ export function Dashboard() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-bold text-gray-900">Dashboard</h2>
-          <p className="text-gray-500 text-sm mt-1">Welcome to Falisha Manpower Recruitment Portal</p>
+          <p className="text-gray-500 text-sm mt-1">Welcome to Falisha Manpower Enterprises Recruitment Portal</p>
         </div>
         <button
           onClick={load}

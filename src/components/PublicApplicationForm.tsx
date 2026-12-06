@@ -608,7 +608,7 @@ export function PublicApplicationForm() {
       <div className="falisha-auth-shell falisha-auth-form-pane" style={{ fontFamily: 'Manrope, ui-sans-serif, system-ui, sans-serif' }}>
         <div className="falisha-auth-form-inner" style={{ textAlign: 'center' }}>
           <div className="mb-8 flex flex-col items-center">
-            <img src="/logo.png" alt="Falisha" className="h-16 w-16 object-contain" />
+            <img src="/logo.png" alt="Falisha Manpower Enterprises" className="h-16 w-16 object-contain" />
           </div>
 
           <div style={{ width: '72px', height: '72px', borderRadius: '50%', background: 'rgba(16,185,129,0.1)', border: '2px solid rgba(16,185,129,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem' }}>
@@ -652,7 +652,7 @@ export function PublicApplicationForm() {
             </div>
           )}
 
-          <p style={{ marginTop: '2.5rem', fontSize: '0.82rem', color: '#9ca3af' }}>© 2024 Falisha Jobs</p>
+          <p style={{ marginTop: '2.5rem', fontSize: '0.82rem', color: '#9ca3af' }}>© 2024 Falisha Manpower Enterprises</p>
         </div>
       </div>
     );
@@ -663,7 +663,7 @@ export function PublicApplicationForm() {
       <div className="falisha-auth-shell falisha-auth-form-pane" style={{ fontFamily: 'Manrope, ui-sans-serif, system-ui, sans-serif' }}>
         <div style={{ width: '100%', maxWidth: '28rem', textAlign: 'center' }}>
           <div className="mb-8 flex flex-col items-center">
-            <img src="/logo.png" alt="Falisha" className="h-16 w-16 object-contain" />
+            <img src="/logo.png" alt="Falisha Manpower Enterprises" className="h-16 w-16 object-contain" />
           </div>
 
           <div style={{ width: '72px', height: '72px', borderRadius: '50%', background: 'rgba(6,182,212,0.1)', border: '2px solid rgba(6,182,212,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem' }}>
@@ -723,7 +723,7 @@ export function PublicApplicationForm() {
             <ArrowRight style={{ width: '16px', height: '16px' }} />
           </a>
 
-          <p style={{ marginTop: '1.75rem', fontSize: '0.82rem', color: '#9ca3af' }}>© 2024 Falisha Jobs</p>
+          <p style={{ marginTop: '1.75rem', fontSize: '0.82rem', color: '#9ca3af' }}>© 2024 Falisha Manpower Enterprises</p>
         </div>
       </div>
     );
@@ -734,7 +734,7 @@ export function PublicApplicationForm() {
       <div className="falisha-auth-shell falisha-auth-form-pane" style={{ fontFamily: 'Manrope, ui-sans-serif, system-ui, sans-serif' }}>
         <div style={{ width: '100%', maxWidth: '28rem', textAlign: 'center' }}>
           <div className="mb-8 flex flex-col items-center">
-            <img src="/logo.png" alt="Falisha" className="h-16 w-16 object-contain" />
+            <img src="/logo.png" alt="Falisha Manpower Enterprises" className="h-16 w-16 object-contain" />
           </div>
 
           <div style={{ width: '72px', height: '72px', borderRadius: '50%', background: 'rgba(6,182,212,0.1)', border: '2px solid rgba(6,182,212,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem' }}>
@@ -804,7 +804,7 @@ export function PublicApplicationForm() {
             <ArrowRight style={{ width: '16px', height: '16px' }} />
           </a>
 
-          <p style={{ marginTop: '1.75rem', fontSize: '0.82rem', color: '#9ca3af' }}>© 2024 Falisha Jobs</p>
+          <p style={{ marginTop: '1.75rem', fontSize: '0.82rem', color: '#9ca3af' }}>© 2024 Falisha Manpower Enterprises</p>
         </div>
       </div>
     );

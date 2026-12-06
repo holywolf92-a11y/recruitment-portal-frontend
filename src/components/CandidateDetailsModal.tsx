@@ -1700,7 +1700,7 @@ export function CandidateDetailsModal({ candidate, onClose, initialTab = 'detail
                 <div className="text-center mb-6">
                   <img 
                     src="/ChatGPT Image Jan 20, 2026, 05_24_22 PM.png" 
-                    alt="Falisha Manpower" 
+                    alt="Falisha Manpower Enterprises" 
                     className="h-16 mx-auto mb-4"
                   />
                 </div>
@@ -1728,7 +1728,7 @@ export function CandidateDetailsModal({ candidate, onClose, initialTab = 'detail
                     <div>
                       <h3 className="font-bold text-yellow-900 text-sm mb-1">Contact Information Protected</h3>
                       <p className="text-xs text-yellow-800 mb-2">
-                        For privacy, direct contact details have been removed. Contact Falisha Manpower to reach this candidate.
+                        For privacy, direct contact details have been removed. Contact Falisha Manpower Enterprises to reach this candidate.
                       </p>
                       <div className="text-xs text-gray-700">
                         <p>✉️ falishamanpower4035@gmail.com</p>
@@ -1891,7 +1891,7 @@ export function CandidateDetailsModal({ candidate, onClose, initialTab = 'detail
                     <div className="flex items-start gap-2">
                       <Shield className="w-6 h-6 text-blue-600 flex-shrink-0" />
                       <div>
-                        <h3 className="font-bold text-gray-900 mb-1 text-sm">Protected by Falisha Manpower</h3>
+                        <h3 className="font-bold text-gray-900 mb-1 text-sm">Protected by Falisha Manpower Enterprises</h3>
                         <p className="text-xs text-gray-700 mb-2">
                           This employer-safe CV protects candidate privacy. Contact information has been secured.
                         </p>
@@ -1905,7 +1905,7 @@ export function CandidateDetailsModal({ candidate, onClose, initialTab = 'detail
 
                 {/* Watermark */}
                 <div className="mt-4 text-center text-xs text-gray-400">
-                  <p>Falisha Manpower AI Recruitment System | Candidate ID: {candidate.id}</p>
+                  <p>Falisha Manpower Enterprises AI Recruitment System | Candidate ID: {candidate.id}</p>
                 </div>
               </div>
             </div>

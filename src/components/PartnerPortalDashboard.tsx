@@ -420,7 +420,7 @@ export function PartnerPortalDashboard({ accessToken, user, portalProfile, loadi
       }`}>
         {/* Brand */}
         <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
-          <span className="text-base font-bold text-blue-600">Falisha Jobs</span>
+          <span className="text-base font-bold text-blue-600">Falisha Manpower Enterprises</span>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}

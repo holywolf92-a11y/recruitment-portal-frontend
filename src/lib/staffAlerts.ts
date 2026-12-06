@@ -1,7 +1,7 @@
 import { API_BASE_URL } from './apiClient';
 
 /**
- * Staff WhatsApp alerts (web push) for the Falisha Jobs app.
+ * Staff WhatsApp alerts (web push) for the Falisha Manpower Enterprises app.
  * The service worker (/sw.js) shows the notification; tapping it opens the chat.
  */
 

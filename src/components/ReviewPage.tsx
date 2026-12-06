@@ -5,7 +5,7 @@ import { GOOGLE_BUSINESS_PROFILE_URL, SOCIAL_LINKS } from '../lib/socialLinks';
 // ─── Config ──────────────────────────────────────────────────────────────────
 const GOOGLE_REVIEW_URL = GOOGLE_BUSINESS_PROFILE_URL;
 const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || '/api';
-const BUSINESS_NAME = (import.meta as any).env?.VITE_BUSINESS_NAME || 'Falisha Manpower';
+const BUSINESS_NAME = (import.meta as any).env?.VITE_BUSINESS_NAME || 'Falisha Manpower Enterprises';
 const BUSINESS_LOGO_URL: string = (import.meta as any).env?.VITE_BUSINESS_LOGO_URL || '/logo.png';
 const GOOGLE_REVIEW_FLOW_PATH = '/review/google';
 
@@ -74,7 +74,7 @@ const REVIEW_TEMPLATES = [
   'Best manpower agency in Islamabad.',
   'Excellent overseas employment service.',
   'Very professional recruitment agency.',
-  'I got job through FALISHA manpower.',
+  'I got job through Falisha Manpower Enterprises.',
   'Highly recommended consultancy.',
   'Good overseas job guidance.',
   'Trusted manpower agency in Pakistan.',
@@ -95,7 +95,7 @@ const REVIEW_TEMPLATES = [
   'Best agency for Qatar jobs.',
   'Good Bahrain employment service.',
   'Excellent Saudi recruitment support.',
-  'I got job visa through FALISHA manpower.',
+  'I got job visa through Falisha Manpower Enterprises.',
   'Good Gulf job consultancy.',
   'Professional recruitment team.',
   'Highly satisfied with service.',
@@ -118,7 +118,7 @@ const REVIEW_TEMPLATES = [
   'Trusted recruitment firm.',
   'Helpful recruitment staff.',
   'Good communication service.',
-  'I am satisfied with FALISHA manpower.',
+  'I am satisfied with Falisha Manpower Enterprises.',
   'Recommended agency for foreign jobs.',
   'Professional manpower consultancy.',
   'Good Gulf employment agency.',
@@ -873,7 +873,7 @@ export function ReviewPage() {
           Choose What You Want To Do
         </h1>
         <p style={{ color: '#6b7280', fontSize: 14, lineHeight: 1.65, margin: 0 }}>
-          Leave a Google review using our guided setup, or follow Falisha Manpower on your preferred platform.
+          Leave a Google review using our guided setup, or follow Falisha Manpower Enterprises on your preferred platform.
         </p>
       </div>
 
@@ -1311,7 +1311,7 @@ export function ReviewPage() {
     { icon: '⭐', label: 'Google Review', href: GOOGLE_REVIEW_FLOW_PATH },
     { icon: '📋', label: 'QR Code & Share', href: '/review/qr' },
     { icon: '💼', label: 'Apply for Jobs',  href: '/apply' },
-    { icon: '🏢', label: 'Falisha Manpower', href: CANONICAL_FRONTEND_URL, external: true },
+    { icon: '🏢', label: 'Falisha Manpower Enterprises', href: CANONICAL_FRONTEND_URL, external: true },
   ];
 
   // ── Sidebar ──────────────────────────────────────────────────────────────

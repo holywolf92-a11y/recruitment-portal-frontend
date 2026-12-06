@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Falisha Jobs",
-  "short_name": "Falisha Jobs",
-  "description": "Falisha Manpower: submit your CV, hire manpower, manage your account, and (for the Falisha team) reply to WhatsApp chats.",
+  "name": "Falisha Manpower Enterprises",
+  "short_name": "Falisha Manpower",
+  "description": "Falisha Manpower Enterprises: submit your CV, hire manpower, manage your account, and (for the Falisha team) reply to WhatsApp chats.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",

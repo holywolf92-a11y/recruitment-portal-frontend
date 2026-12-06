@@ -25,7 +25,7 @@ export function PrivacyPolicy() {
           <section>
             <h2 className="text-2xl font-semibold text-gray-900 mb-4">1. Introduction</h2>
             <p className="text-gray-700 leading-relaxed">
-              Falisha Manpower ("we," "our," or "us") operates a recruitment automation portal that connects 
+              Falisha Manpower Enterprises ("we," "our," or "us") operates a recruitment automation portal that connects 
               job seekers with employment opportunities. This Privacy Policy explains how we collect, use, 
               disclose, and safeguard your information when you use our services, including our website, 
               WhatsApp Business integration, and application forms.
@@ -220,7 +220,7 @@ export function PrivacyPolicy() {
             </p>
             <div className="bg-gray-50 rounded-lg p-4 space-y-2">
               <p className="text-gray-700">
-                <strong>Falisha Manpower</strong>
+                <strong>Falisha Manpower Enterprises</strong>
               </p>
               <p className="text-gray-700">
                 Email:{' '}
@@ -248,7 +248,7 @@ export function PrivacyPolicy() {
 
         {/* Footer */}
         <div className="text-center mt-8 text-sm text-gray-600">
-          <p>© 2026 Falisha Manpower. All rights reserved.</p>
+          <p>© 2026 Falisha Manpower Enterprises. All rights reserved.</p>
         </div>
       </div>
     </div>

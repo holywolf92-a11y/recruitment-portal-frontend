@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { SOCIAL_LINKS, GOOGLE_BUSINESS_LINK } from '../lib/socialLinks';
+import { getAuthHeaders } from '../lib/apiClient';
 
 const GOOGLE_REVIEW_URL =
   (import.meta as any).env?.VITE_GOOGLE_REVIEW_URL || 'https://g.page/r/CVmpd5dYUfULEBM/review';
@@ -110,7 +111,7 @@ export function ReviewsDashboard() {
           overflow: 'hidden',
         }}>
           <p style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 10px' }}>
-            Falisha Manpower · Social Channels
+            Falisha Manpower Enterprises · Social Channels
           </p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {allProfiles.map(s => (
@@ -175,7 +176,8 @@ function FeedbackSection() {
 
   // Load once on mount
   useState(() => {
-    fetch(`${API_BASE}/review/admin/feedback`)
+    getAuthHeaders()
+      .then(headers => fetch(`${API_BASE}/review/admin/feedback`, { headers }))
       .then(r => r.json())
       .then(fb => setData(Array.isArray(fb.feedback) ? fb.feedback : Array.isArray(fb) ? fb : []))
       .catch(() => {})

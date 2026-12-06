@@ -296,7 +296,7 @@ export default function ApplicationWizard() {
             <div className="application-brand">
               <div className="application-brand-badge">F</div>
               <div className="application-brand-copy">
-                <strong>Falisha Jobs</strong>
+                <strong>Falisha Manpower Enterprises</strong>
                 <span>Overseas recruitment</span>
               </div>
             </div>
@@ -676,7 +676,7 @@ export default function ApplicationWizard() {
         </div>
 
         <footer className="application-footer">
-          Copyright 2026 Falisha Jobs. <a href="/privacy-policy">Privacy</a> · <a href="#">Terms</a>
+          Copyright 2026 Falisha Manpower Enterprises. <a href="/privacy-policy">Privacy</a> · <a href="#">Terms</a>
         </footer>
       </div>
     </section>

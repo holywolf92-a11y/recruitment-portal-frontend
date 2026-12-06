@@ -239,7 +239,7 @@ function CVPreview({ candidate, version, template }: CVPreviewProps) {
         {isEmployerSafe && (
           <div className="bg-green-600 text-white text-center py-2 px-4 text-sm print:bg-green-600">
             <Shield className="w-4 h-4 inline-block mr-2" />
-            EMPLOYER-SAFE VERSION - Contact: Falisha Manpower for candidate details
+            EMPLOYER-SAFE VERSION - Contact: Falisha Manpower Enterprises for candidate details
           </div>
         )}
 
@@ -282,7 +282,7 @@ function CVPreview({ candidate, version, template }: CVPreviewProps) {
                 </div>
                 <div className="text-xs text-gray-600">
                   Presented by<br />
-                  <strong>Falisha Manpower</strong>
+                  <strong>Falisha Manpower Enterprises</strong>
                 </div>
               </div>
             </div>
@@ -425,7 +425,7 @@ function CVPreview({ candidate, version, template }: CVPreviewProps) {
                     For recruitment inquiries, please contact:
                   </p>
                   <p className="text-blue-800">
-                    <strong>Falisha Manpower Services</strong><br />
+                    <strong>Falisha Manpower Enterprises</strong><br />
                     Email: info@falishamanpower.com<br />
                     Phone: +92 XXX XXXXXXX<br />
                     {isEmployerSafe && (

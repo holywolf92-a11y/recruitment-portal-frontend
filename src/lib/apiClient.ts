@@ -965,6 +965,8 @@ class ApiClient {
         ...options,
         headers: {
           'Content-Type': 'application/json',
+          // Signed-in user's token; an explicit Authorization in options.headers wins.
+          ...(await getAuthHeaders()),
           ...options.headers,
         },
         signal: options.signal || controller?.signal,
@@ -1291,7 +1293,7 @@ class ApiClient {
     if (filters.sort_order) params.append('sort_order', filters.sort_order);
 
     const url = `${API_BASE_URL}/candidates/export?${params.toString()}`;
-    const response = await fetch(url);
+    const response = await fetch(url, { headers: await getAuthHeaders() });
     if (!response.ok) {
       const error = await response.text();
       throw new Error(`Export failed: ${response.status} ${error}`);
@@ -1309,6 +1311,24 @@ class ApiClient {
   async getCandidate(id: string): Promise<Candidate> {
     const response = await this.request<{ candidate: Candidate }>(`/candidates/${id}`);
     return response.candidate;
+  }
+
+  // Public candidate profile (/profile/:id links shared with employers): no login needed,
+  // only non-sensitive fields and verified non-CV documents.
+  async getPublicProfile(id: string): Promise<Candidate> {
+    const response = await this.request<{ candidate: Candidate }>(`/public-profile/${encodeURIComponent(id)}`);
+    return response.candidate;
+  }
+
+  async listPublicProfileDocuments(id: string): Promise<any[]> {
+    const response = await this.request<{ documents: any[] }>(`/public-profile/${encodeURIComponent(id)}/documents`);
+    return response.documents || [];
+  }
+
+  async getPublicProfileDocumentDownload(id: string, documentId: string): Promise<{ download_url: string }> {
+    return this.request<{ download_url: string }>(
+      `/public-profile/${encodeURIComponent(id)}/documents/${encodeURIComponent(documentId)}/download`,
+    );
   }
 
   async createCandidate(data: CreateCandidateData): Promise<Candidate> {
@@ -1710,6 +1730,7 @@ class ApiClient {
     const url = `${API_BASE_URL}/candidates/${candidateId}/photo`;
     const response = await fetch(url, {
       method: 'POST',
+      headers: await getAuthHeaders(),
       body: formData,
       // Don't set Content-Type - browser sets it with boundary
     });
@@ -1755,6 +1776,7 @@ class ApiClient {
       // Create a promise that rejects on timeout
       const uploadPromise = fetch(url, {
         method: 'POST',
+        headers: await getAuthHeaders(),
         body: formData,
         signal: controller.signal,
         // Don't set Content-Type header - browser will set it with boundary
