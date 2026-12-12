@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useRef, ChangeEvent } from 'react';
-import { Inbox, Upload, FileText, Mail, MessageSquare, Calendar, CheckCircle, Sparkles, Eye, Download, AlertTriangle, Play, Trash, Link2, AlertOctagon } from 'lucide-react';
+import { Inbox, Upload, FileText, Mail, MessageSquare, Calendar, CheckCircle, Sparkles, Eye, Download, AlertTriangle, Play, Trash, Link2, AlertOctagon, Copy } from 'lucide-react';
 import { api, CVInboxItem, Attachment, InboxMessage } from '../lib/apiClient';
 import { UnmatchedDocumentsQueue } from './UnmatchedDocumentsQueue';
 
@@ -21,6 +21,7 @@ export function CVInbox({ onNavigateToCandidate }: Props) {
   const [activeView, setActiveView] = useState<'inbox' | 'unmatched'>('inbox');
   const [unmatchedCount, setUnmatchedCount] = useState<number>(0);
   const [days, setDays] = useState<number>(DEFAULT_DAYS);
+  const [hideRepeats, setHideRepeats] = useState<boolean>(false);
 
   const sinceDate = () => {
     if (days <= 0) return undefined; // all time
@@ -327,13 +328,16 @@ export function CVInbox({ onNavigateToCandidate }: Props) {
   };
 
   // Filter includes 'queued' as part of 'processing' tab (matching what the badge counts)
-  const filteredCVs = filterStatus === 'all'
+  const statusCVs = filterStatus === 'all'
     ? cvs
     : filterStatus === 'processing'
     ? cvs.filter(cv => cv.status === 'processing' || cv.status === 'queued')
     : filterStatus === 'needs_review'
     ? cvs.filter(cv => cv.status === 'needs_review')
     : cvs.filter(cv => cv.status === filterStatus);
+  // Hiding repeats keeps each person's newest CV.
+  const olderCopies = statusCVs.filter(cv => cv.repeat && !cv.repeat.isLatest).length;
+  const filteredCVs = hideRepeats ? statusCVs.filter(cv => !cv.repeat || cv.repeat.isLatest) : statusCVs;
 
   const displayStats = {
     total: stats.total,
@@ -491,6 +495,17 @@ export function CVInbox({ onNavigateToCandidate }: Props) {
                 </button>
               ))}
             </div>
+            {(olderCopies > 0 || hideRepeats) && (
+              <label className="inline-flex items-center gap-2 mt-3 text-sm text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hideRepeats}
+                  onChange={e => setHideRepeats(e.target.checked)}
+                  className="w-4 h-4 rounded border-gray-300"
+                />
+                Show only the newest CV of each person ({olderCopies} older {olderCopies === 1 ? 'copy' : 'copies'} {hideRepeats ? 'hidden' : 'shown'})
+              </label>
+            )}
             {days > 0 && (
               <p className="text-xs text-gray-400 mt-2">Showing last {days} days · {cvs.length} CVs loaded · {displayStats.total.toLocaleString()} total</p>
             )}
@@ -576,7 +591,7 @@ export function CVInbox({ onNavigateToCandidate }: Props) {
                     </div>
 
                     {/* Status */}
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {(cv.status === 'processing' || cv.status === 'queued') && (
                         <span className="px-2.5 py-1 bg-blue-100 text-blue-700 rounded-full text-xs font-medium flex items-center gap-1">
                           <Sparkles className="w-3 h-3 animate-spin" />
@@ -599,6 +614,12 @@ export function CVInbox({ onNavigateToCandidate }: Props) {
                         <span className="px-2.5 py-1 bg-red-100 text-red-700 rounded-full text-xs font-medium flex items-center gap-1">
                           <AlertTriangle className="w-3 h-3" />
                           Error
+                        </span>
+                      )}
+                      {cv.repeat?.isRepeat && (
+                        <span className="px-2.5 py-1 bg-purple-100 text-purple-700 rounded-full text-xs font-medium flex items-center gap-1">
+                          <Copy className="w-3 h-3" />
+                          Repeat
                         </span>
                       )}
                     </div>
@@ -648,6 +669,13 @@ export function CVInbox({ onNavigateToCandidate }: Props) {
                       </button>
                     </div>
                   </div>
+
+                  {cv.repeat?.isRepeat && (
+                    <p className="mt-1.5 text-xs pl-12 text-purple-700">
+                      {cv.repeat.sameFileAsEarlier ? 'Same file as before. ' : ''}
+                      {cv.repeat.timesReceived} CVs came for this person, the first on {new Date(cv.repeat.firstReceivedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}. All are on one profile.
+                    </p>
+                  )}
 
                   {/* Review reason — shown below the row when present */}
                   {cv.reviewReason && cv.reviewReason !== '-' && (

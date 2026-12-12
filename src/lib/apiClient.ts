@@ -124,6 +124,14 @@ export interface CVInboxItem {
   senderName?: string | null;
   senderContact?: string | null;
   senderContactNote?: string | null;
+  /** Set when this person has more than one CV in the inbox. */
+  repeat?: {
+    timesReceived: number;
+    firstReceivedAt: string;
+    isRepeat: boolean;
+    isLatest: boolean;
+    sameFileAsEarlier: boolean;
+  } | null;
 }
 
 export interface CVInboxItemsResult {
